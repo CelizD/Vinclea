@@ -1,0 +1,37 @@
+name: Security remediation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/security-fix.yml']
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply targeted dependency changes
+        run: |
+          node -e 'const fs=require("fs");for(const p of ["package.json","apps/web/package.json"]){const c=JSON.parse(fs.readFileSync(p));if(p==="package.json"){c.devDependencies.vitest="4.1.12";delete c.pnpm.overrides["vitest>tinypool"];c.pnpm.overrides.postcss="8.5.23";c.pnpm.overrides["@typescript-eslint/typescript-estree>minimatch"]="11.0.8";}else{for(const k of ["dependencies","devDependencies"])if(c[k]?.postcss)c[k].postcss="8.5.23";}fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");}'
+          pnpm install --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+      - run: pnpm --filter @vinclea/database generate
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --audit-level moderate
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test
+      - name: Commit only validated changes
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json apps/web/package.json pnpm-lock.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m 'fix(security): remediate moderate dependency advisories'
+          git push origin HEAD:main
