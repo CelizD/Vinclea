@@ -79,6 +79,11 @@ test("Keycloak authenticates through a browser authorization code flow", async (
   await page.goto(origin);
   await page.getByRole("button", { name: "Start" }).click();
   await page.locator("#username").fill("fixture-user");
+  await page.locator("#password").fill("incorrect-fixture-password");
+  await page.locator("#kc-login").click();
+  await page.locator("#password").waitFor({ state: "visible" });
+  assert.equal((await context.request.get(origin + "/api/v1/institutions/00000000-0000-4000-9000-000000000002/campuses/00000000-0000-4000-9000-000000000004")).status(), 401);
+  await page.locator("#username").fill("fixture-user");
   await page.locator("#password").fill("test-keycloak-browser-only");
   const callback = page.waitForResponse((response) => response.url().startsWith(origin + sessionPath + "/callback?"));
   await page.locator("#kc-login").click();
