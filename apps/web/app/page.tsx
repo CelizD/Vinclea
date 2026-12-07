@@ -1,8 +1,10 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-screen max-w-5xl flex-col gap-8 px-4 py-12 sm:px-8">
+      <div className="flex justify-end"><ThemeToggle /></div>
       <header className="space-y-2">
         <p className="text-sm font-medium text-primary">VORANTHEUS</p>
         <h1 className="text-4xl font-semibold tracking-tight">VINCLEA</h1>
