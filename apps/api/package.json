@@ -10,12 +10,13 @@
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
+    "@vinclea/database": "workspace:*",
+    "openid-client": "6.9.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2",
-    "@vinclea/database": "workspace:*"
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "typescript": "5.8.3",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "typescript": "5.8.3"
   }
 }

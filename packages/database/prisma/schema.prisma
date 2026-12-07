@@ -140,3 +140,13 @@ model BrowserSessionAudit {
   @@index([actorUserId, occurredAt], map: "browser_session_audit_actor_time_idx")
   @@map("browser_session_audit")
 }
+
+model OidcTransaction {
+  digest String @id
+  state String
+  verifier String
+  nonce String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@map("oidc_transactions")
+}
