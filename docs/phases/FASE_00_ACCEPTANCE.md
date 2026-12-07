@@ -8,3 +8,10 @@
 - [ ] Crear milestones o alternativa de seguimiento aprobada.
 - [ ] Confirmar criterios y cierre por propietario.
 No se considera código implementado ni pruebas ejecutadas. DDL, OpenAPI detallado, prototipos y métricas se completarán antes de implementar los módulos correspondientes, sujeto a aprobación de esta estrategia. FASE 01 requiere monorepo, lockfile, CI, Docker local, smoke, documentación reproducible y evidencias de pruebas. No usar datos reales ni secretos.
+## Actualización candidata
+- [x] Correcciones documentales incorporadas mediante adendas v1.1.
+- [x] Trazabilidad ampliada BR-21–24.
+- [x] Issues #1–16 creados como seguimiento inicial.
+- [ ] Ratificación formal de ADR y aceptación de issues como alternativa a milestones.
+- [ ] Protección main configurada y verificada, o excepción explícita temporal.
+- [ ] Consolidación editorial y cierre formal.
