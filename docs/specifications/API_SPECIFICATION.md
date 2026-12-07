@@ -7,3 +7,6 @@ POST /periods/{id}/versions; POST /versions/{id}/solver-jobs (202 jobId); GET /s
 POST /imports (archivo autorizado), GET /imports/{id}, POST /imports/{id}/confirm; POST /exports, GET /exports/{id}; GET /audit-events; GET /subscription; POST /billing/webhooks/{provider} con firma.
 ## Contratos
 Assignment: sessionId,spaceId,day,startMinute,endMinute,locked,revision; docente/grupos derivados de sesión. Job: id,status,inputHash,versionId,summary,errors. Publicación: versionId,expectedRevision. Importación: tipo,archivo,errores por fila y confirmación. Exportación: versión,formato,filtros. Nunca exponer datos sensibles por defecto. OpenAPI detallado con esquemas y permisos por operación será requisito previo a implementar cada módulo. Pruebas de contrato, autorización, concurrencia, idempotencia y paginación. Pendiente autenticación y nombres definitivos.
+
+## Adenda de revisión FASE 00 — v1.1 candidata
+Job expone jobStatus, solverStatus, completeness y terminationReason por separado. Añadir /academic-units y excepciones fechadas de calendario. Importación confirma revisión/hash prevalidado; publicación incompleta rechazada por defecto. OpenAPI ejecutable por módulo antes de implementación.
