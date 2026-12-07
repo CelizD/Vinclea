@@ -24,11 +24,17 @@ export function createIdentityLookup(client: PrismaClient) {
 /** Use only the dedicated authentication database client. */
 export function createSessionStore(client: PrismaClient) {
   return {
-    async create(digest: string, userId: string, createdAt: Date, expiresAt: Date) {
+    async create(digest: string, userId: string, createdAt: Date, expiresAt: Date, mfaVerified: boolean) {
       const count = await client.$executeRaw`
-        INSERT INTO public.browser_sessions (digest,user_id,created_at,expires_at)
-        SELECT ${digest},id,${createdAt},${expiresAt} FROM public.users
-        WHERE id=${userId}::uuid AND status='ACTIVE'
+        WITH issued AS (
+          INSERT INTO public.browser_sessions (digest, user_id, created_at, expires_at, mfa_verified)
+          SELECT ${digest}, id, ${createdAt}, ${expiresAt}, ${mfaVerified} FROM public.users
+          WHERE id = ${userId}::uuid AND status = 'ACTIVE'
+            AND (${mfaVerified} OR NOT public.user_requires_mfa(id))
+          RETURNING user_id
+        )
+        INSERT INTO public.browser_session_audit (actor_user_id, action)
+        SELECT user_id, 'issued' FROM issued
       `;
       return count === 1;
     },
@@ -38,14 +44,23 @@ export function createSessionStore(client: PrismaClient) {
         FROM public.browser_sessions s JOIN public.users u ON u.id=s.user_id
         WHERE s.digest=${digest} AND s.revoked_at IS NULL
           AND s.expires_at > now() AND u.status='ACTIVE'
+          AND (s.mfa_verified OR NOT public.user_requires_mfa(u.id))
       `;
       return rows[0] ?? null;
     },
     async revoke(digest: string) {
       await client.$executeRaw`
-        UPDATE public.browser_sessions SET revoked_at=now()
-        WHERE digest=${digest} AND revoked_at IS NULL
+        WITH revoked AS (
+          UPDATE public.browser_sessions SET revoked_at = now()
+          WHERE digest = ${digest} AND revoked_at IS NULL
+          RETURNING user_id
+        )
+        INSERT INTO public.browser_session_audit (actor_user_id, action)
+        SELECT user_id, 'revoked' FROM revoked
       `;
     }
   };
 }
+
+export { findAuthorizedCampus } from "./campus-access";
+export { createOidcTransactionStore } from "./oidc-transactions";

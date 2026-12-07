@@ -20,9 +20,11 @@ model User {
   id String @id @default(uuid()) @db.Uuid
   emailNormalized String @unique @map("email_normalized")
   status IdentityStatus @default(INVITED)
+  requiresMfa Boolean @default(false) @map("requires_mfa")
   memberships Membership[]
   identities ExternalIdentity[]
   sessions BrowserSession[]
+  sessionAudits BrowserSessionAudit[]
   @@map("users")
 }
 model Tenant {
@@ -53,6 +55,7 @@ model Role {
   id String @id @default(uuid()) @db.Uuid
   tenantId String @map("tenant_id") @db.Uuid
   key String
+  requiresMfa Boolean @default(false) @map("requires_mfa")
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   permissions RolePermission[]
   memberships MembershipRole[]
@@ -123,9 +126,30 @@ model BrowserSession {
   userId String @map("user_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  mfaVerified Boolean @default(false) @map("mfa_verified")
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   @@index([userId])
   @@index([expiresAt])
   @@map("browser_sessions")
+}
+
+model BrowserSessionAudit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String @map("actor_user_id") @db.Uuid
+  action String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  @@index([actorUserId, occurredAt], map: "browser_session_audit_actor_time_idx")
+  @@map("browser_session_audit")
+}
+
+model OidcTransaction {
+  digest String @id
+  state String
+  verifier String
+  nonce String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  @@index([expiresAt])
+  @@map("oidc_transactions")
 }

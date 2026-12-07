@@ -1,0 +1,178 @@
+import {
+  Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
+  Param, Post, Req, Res, ServiceUnavailableException, UnauthorizedException,
+} from "@nestjs/common";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient } from "@vinclea/database";
+import { allowsBrowserMutation } from "./csrf";
+import { resolveIdentity } from "./resolve-identity";
+import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
+import { SESSION_COOKIE, clearSessionCookie } from "./session-policy";
+import { createSessionService } from "./session-service";
+
+type HeaderWriter = { setHeader(name: string, value: string): void };
+type RedirectResponse = {
+  setHeader(name: string, value: string | string[]): void;
+  redirect(status: number, location: string): void;
+};
+const AUTH = Symbol("auth");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SECRET = /^[A-Za-z0-9_-]{43}$/;
+
+function readSessionCookie(cookie: string | undefined, name = SESSION_COOKIE): string | undefined {
+  const prefix = name + "=";
+  const matches = cookie?.split(";").map((part) => part.trim()).filter((part) => part.startsWith(prefix));
+  const secret = matches?.length === 1 ? matches[0].slice(prefix.length) : undefined;
+  return secret && SECRET.test(secret) ? secret : undefined;
+}
+
+function oidcCookie(secret = "") {
+  return `${OIDC_COOKIE}=${secret}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${secret ? 300 : 0}`;
+}
+
+export function createAuthRuntime(env = process.env, request: typeof fetch = fetch) {
+  if (env.VINCLEA_AUTH_ENABLED !== "true") return null;
+  const required = (name: string) => {
+    const value = env[name];
+    if (!value?.trim()) throw new Error(`Missing configuration: ${name}`);
+    return value;
+  };
+  const origin = required("VINCLEA_BROWSER_ORIGIN");
+  if (!allowsBrowserMutation(origin, origin)) throw new Error("Invalid VINCLEA_BROWSER_ORIGIN");
+  const config = {
+    endpoint: required("OIDC_INTROSPECTION_URL"),
+    issuer: required("OIDC_ISSUER"),
+    audience: required("OIDC_AUDIENCE"),
+    clientId: required("OIDC_INTROSPECTION_CLIENT_ID"),
+    clientSecret: required("OIDC_INTROSPECTION_CLIENT_SECRET"),
+  };
+  const authClient = new PrismaClient({ datasourceUrl: required("AUTH_DATABASE_URL") });
+  const runtimeClient = new PrismaClient({ datasourceUrl: required("RUNTIME_DATABASE_URL") });
+  const lookup = createIdentityLookup(authClient);
+  const oidc = createBrowserOidc({
+    origin,
+    issuer: config.issuer,
+    clientId: required("OIDC_BROWSER_CLIENT_ID"),
+    clientSecret: required("OIDC_BROWSER_CLIENT_SECRET"),
+  }, createOidcTransactionStore(authClient), request);
+  return {
+    origin,
+    oidc,
+    sessions: createSessionService(createSessionStore(authClient)),
+    identify: (token: string, expectedSubject: string) =>
+      resolveIdentity(token, config, (issuer, subject) =>
+        subject === expectedSubject
+          ? lookup(issuer, subject)
+          : Promise.resolve(null), request),
+    findCampus: (userId: string, tenantId: string, campusId: string) =>
+      findAuthorizedCampus(runtimeClient, userId, tenantId, campusId),
+    async onModuleDestroy() {
+      await Promise.all([authClient.$disconnect(), runtimeClient.$disconnect()]);
+    },
+  };
+}
+
+type Runtime = NonNullable<ReturnType<typeof createAuthRuntime>>;
+
+@Controller("api/v1/auth/session")
+export class BrowserSessionsController {
+  constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+
+  @Post("start")
+  async start(
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Res() response: RedirectResponse,
+  ) {
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    response.setHeader("Cache-Control", "no-store");
+    const authorization = await this.auth.oidc.start().catch(() => {
+      throw new ServiceUnavailableException();
+    });
+    response.setHeader("Set-Cookie", oidcCookie(authorization.secret));
+    response.redirect(303, authorization.target.href);
+  }
+
+  @Get("callback")
+  async callback(
+    @Req() request: { originalUrl: string },
+    @Headers("cookie") cookie: string | undefined,
+    @Res() response: RedirectResponse,
+  ) {
+    const secret = readSessionCookie(cookie, OIDC_COOKIE);
+    if (!secret) throw new UnauthorizedException();
+    const queryStart = request.originalUrl.indexOf("?");
+    const query = queryStart < 0 ? "" : request.originalUrl.slice(queryStart + 1);
+    if (query.length > 8192) throw new UnauthorizedException();
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    const authorization = await this.auth.oidc.complete(secret, query).catch(() => null);
+    if (!authorization) throw new UnauthorizedException();
+    response.setHeader("Set-Cookie", oidcCookie());
+    const identity = await this.auth.identify(authorization.token, authorization.subject);
+    if (!identity) throw new UnauthorizedException();
+    const previous = readSessionCookie(cookie);
+    let issued: string | null;
+    try {
+      if (previous) await this.auth.sessions.logout(previous);
+      issued = await this.auth.sessions.issue({ ...identity, mfaVerified: authorization.mfaVerified });
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+    if (!issued) {
+      throw new UnauthorizedException(
+        "No se pudo iniciar sesión. Si acabas de configurar tu autenticador, vuelve a iniciar sesión desde /login.",
+      );
+    }
+    response.setHeader("Set-Cookie", [oidcCookie(), issued]);
+    response.redirect(303, "/");
+  }
+
+  @Post("logout")
+  @HttpCode(204)
+  @Header("Cache-Control", "no-store")
+  async logout(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Res({ passthrough: true }) response: HeaderWriter,
+  ) {
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    const secret = readSessionCookie(cookie);
+    try {
+      response.setHeader("Set-Cookie", secret ? await this.auth.sessions.logout(secret) : clearSessionCookie());
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+  }
+}
+
+@Controller("api/v1/institutions/:tenantId/campuses")
+export class CampusController {
+  constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+
+  @Get(":campusId")
+  @Header("Cache-Control", "private, no-store")
+  async read(
+    @Headers("cookie") cookie: string | undefined,
+    @Param("tenantId") tenantId: string,
+    @Param("campusId") campusId: string,
+  ) {
+    const secret = readSessionCookie(cookie);
+    const session = secret ? await this.auth.sessions.validate(secret) : null;
+    if (!session) throw new UnauthorizedException();
+    if (!UUID.test(tenantId) || !UUID.test(campusId)) throw new NotFoundException();
+    const campus = await this.auth.findCampus(session.userId, tenantId, campusId).catch(() => {
+      throw new ServiceUnavailableException();
+    });
+    if (!campus) throw new NotFoundException();
+    return campus;
+  }
+}
+
+export function authModuleOptions(runtime: ReturnType<typeof createAuthRuntime>) {
+  if (!runtime) return { controllers: [], providers: [] };
+  return {
+    controllers: [BrowserSessionsController, CampusController],
+    providers: [{ provide: AUTH, useValue: runtime }],
+  };
+}
