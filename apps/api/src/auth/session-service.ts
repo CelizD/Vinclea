@@ -1,0 +1,28 @@
+import { newSessionSecret, sessionDigest, sessionCookie, clearSessionCookie, SESSION_MAX_SECONDS } from "./session-policy";
+export interface SessionStore {
+  create(digest:string,userId:string,createdAt:Date,expiresAt:Date):Promise<boolean>;
+  find(digest:string):Promise<{userId:string;expiresAt:Date}|null>;
+  revoke(digest:string):Promise<void>;
+}
+export function createSessionService(store:SessionStore) {
+  return {
+    async issue(identity:{userId:string;expiresAt:number}) {
+      const now=Math.floor(Date.now()/1000);
+      const expiry=Math.min(identity.expiresAt,now+SESSION_MAX_SECONDS);
+      const secret=newSessionSecret();
+      const cookie=sessionCookie(secret,expiry,now);
+      if (!await store.create(sessionDigest(secret),identity.userId,new Date(now*1000),new Date(expiry*1000))) throw new Error("Session issuance denied");
+      return cookie;
+    },
+    async validate(secret:string) {
+      try {
+        const session=await store.find(sessionDigest(secret));
+        return session && session.expiresAt.getTime()>Date.now() ? session : null;
+      } catch { return null; }
+    },
+    async logout(secret:string) {
+      await store.revoke(sessionDigest(secret));
+      return clearSessionCookie();
+    }
+  };
+}
