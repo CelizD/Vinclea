@@ -8,3 +8,15 @@ export async function withTenant<T>(client: PrismaClient, tenantId: string, oper
     return operation(tx);
   });
 }
+
+/** Client must use separate credentials granted only vinclea_auth. */
+export function createIdentityLookup(client: PrismaClient) {
+  return async (issuer: string, subject: string) => {
+    const rows = await client.$queryRaw<Array<{userId: string; status: "ACTIVE" | "SUSPENDED" | "INVITED"}>>`
+      SELECT u.id AS "userId", u.status::text AS status
+      FROM public.external_identities e JOIN public.users u ON u.id = e.user_id
+      WHERE e.issuer = ${issuer} AND e.subject = ${subject}
+    `;
+    return rows.length === 1 ? rows[0] : null;
+  };
+}
