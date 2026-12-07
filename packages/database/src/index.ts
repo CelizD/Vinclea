@@ -20,3 +20,32 @@ export function createIdentityLookup(client: PrismaClient) {
     return rows.length === 1 ? rows[0] : null;
   };
 }
+
+/** Use only the dedicated authentication database client. */
+export function createSessionStore(client: PrismaClient) {
+  return {
+    async create(digest: string, userId: string, createdAt: Date, expiresAt: Date) {
+      const count = await client.$executeRaw`
+        INSERT INTO public.browser_sessions (digest,user_id,created_at,expires_at)
+        SELECT ${digest},id,${createdAt},${expiresAt} FROM public.users
+        WHERE id=${userId}::uuid AND status='ACTIVE'
+      `;
+      return count === 1;
+    },
+    async find(digest: string) {
+      const rows = await client.$queryRaw<Array<{userId:string;expiresAt:Date}>>`
+        SELECT s.user_id AS "userId",s.expires_at AS "expiresAt"
+        FROM public.browser_sessions s JOIN public.users u ON u.id=s.user_id
+        WHERE s.digest=${digest} AND s.revoked_at IS NULL
+          AND s.expires_at > now() AND u.status='ACTIVE'
+      `;
+      return rows[0] ?? null;
+    },
+    async revoke(digest: string) {
+      await client.$executeRaw`
+        UPDATE public.browser_sessions SET revoked_at=now()
+        WHERE digest=${digest} AND revoked_at IS NULL
+      `;
+    }
+  };
+}
