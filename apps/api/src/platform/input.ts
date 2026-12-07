@@ -36,7 +36,9 @@ export function parsePage(cursor: unknown, limit: unknown) {
 
 export function parseIdempotencyKey(value: unknown): string {
   const key = nonblank(value, "Idempotency-Key");
-  if (key.length > 128 || /[\x00-\x1f\x7f]/.test(key)) fail("Idempotency-Key");
+  if (key.length > 128 || [...key].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
+    fail("Idempotency-Key");
+  }
   return key;
 }
 
