@@ -21,6 +21,7 @@ model User {
   emailNormalized String @unique @map("email_normalized")
   status IdentityStatus @default(INVITED)
   memberships Membership[]
+  identities ExternalIdentity[]
   @@map("users")
 }
 model Tenant {
@@ -104,4 +105,14 @@ model CampusGrant {
   @@id([tenantId,membershipId,campusId])
   @@index([tenantId,campusId])
   @@map("campus_grants")
+}
+
+model ExternalIdentity {
+  issuer String
+  subject String
+  userId String @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@id([issuer,subject])
+  @@index([userId])
+  @@map("external_identities")
 }
