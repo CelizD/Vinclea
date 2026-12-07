@@ -28,6 +28,27 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test
+  infrastructure:
+    runs-on: ubuntu-24.04
+    env:
+      POSTGRES_PASSWORD: ci-local-only
+      DATABASE_URL: postgresql://vinclea:ci-local-only@127.0.0.1:5432/vinclea
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --no-frozen-lockfile
+      - run: docker compose config --quiet
+      - run: docker compose up -d --wait
+      - run: pnpm --filter @vinclea/database generate
+      - run: pnpm --filter @vinclea/database migrate
+      - run: docker compose exec -T postgres psql -U vinclea -d vinclea -c "SELECT * FROM schema_marker;"
+      - run: docker compose exec -T redis redis-cli ping
+      - if: always()
+        run: docker compose down -v
   python:
     runs-on: ubuntu-24.04
     steps:
