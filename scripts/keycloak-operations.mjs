@@ -1,5 +1,6 @@
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import console from "node:console";
+import { URL, pathToFileURL } from "node:url";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,17 +13,17 @@ export function keycloakIssuer(value) {
   return url;
 }
 
-export async function checkProvider(issuer, request = fetch) {
+export async function checkProvider(issuer, request = globalThis.fetch) {
   const expected = keycloakIssuer(issuer);
   const response = await request(issuer + "/.well-known/openid-configuration", {
-    redirect: "error", signal: AbortSignal.timeout(5000),
+    redirect: "error", signal: globalThis.AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error("OIDC discovery failed");
   const metadata = await response.json();
   if (metadata.issuer !== issuer ||
-      !metadata.response_types_supported?.includes("code") ||
-      !metadata.code_challenge_methods_supported?.includes("S256") ||
-      !metadata.id_token_signing_alg_values_supported?.includes("RS256")) {
+      !Array.isArray(metadata.response_types_supported) || !metadata.response_types_supported.includes("code") ||
+      !Array.isArray(metadata.code_challenge_methods_supported) || !metadata.code_challenge_methods_supported.includes("S256") ||
+      !Array.isArray(metadata.id_token_signing_alg_values_supported) || !metadata.id_token_signing_alg_values_supported.includes("RS256")) {
     throw new Error("OIDC issuer or capabilities mismatch");
   }
   for (const name of ["authorization_endpoint", "token_endpoint", "jwks_uri", "introspection_endpoint"]) {
@@ -33,7 +34,7 @@ export async function checkProvider(issuer, request = fetch) {
     }
   }
   const keys = await request(metadata.jwks_uri, {
-    redirect: "error", signal: AbortSignal.timeout(5000),
+    redirect: "error", signal: globalThis.AbortSignal.timeout(5000),
   });
   if (!keys.ok) throw new Error("OIDC JWKS unavailable");
   const jwks = await keys.json();
@@ -46,7 +47,7 @@ export async function checkProvider(issuer, request = fetch) {
     backchannelAdvertised: metadata.backchannel_logout_supported === true };
 }
 
-export async function revokeAtKeycloak(issuer, subject, token, request = fetch) {
+export async function revokeAtKeycloak(issuer, subject, token, request = globalThis.fetch) {
   const url = keycloakIssuer(issuer);
   if (!UUID.test(subject) || typeof token !== "string" || !token.trim() || /\s/.test(token)) {
     throw new Error("Invalid subject or missing operator access token");
@@ -55,14 +56,14 @@ export async function revokeAtKeycloak(issuer, subject, token, request = fetch) 
   const realm = url.pathname.slice(index + "/realms/".length);
   url.pathname = url.pathname.slice(0, index) + "/admin/realms/" + realm + "/users/" + subject + "/logout";
   const response = await request(url.href, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+    method: "POST", redirect: "error", signal: globalThis.AbortSignal.timeout(10000),
     headers: { Authorization: "Bearer " + token },
   });
   if (response.status !== 204) throw new Error("Keycloak logout was not confirmed");
 }
 
 // The caller must be an authorized operator. No new database roles or grants.
-export async function coordinatedRevocation({ issuer, subject, token, lookup, revokeLocal, request = fetch }) {
+export async function coordinatedRevocation({ issuer, subject, token, lookup, revokeLocal, request = globalThis.fetch }) {
   keycloakIssuer(issuer);
   if (!UUID.test(subject)) throw new Error("Invalid subject");
   if (!await lookup(issuer, subject)) throw new Error("No matching local identity");
