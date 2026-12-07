@@ -37,7 +37,8 @@
       "vitest>tinypool": "^2.1.2",
       "@prisma/config>effect": "^3.22.1",
       "@prisma/config>deepmerge-ts": "^8.0.0",
-      "@tailwindcss/oxide>tar": "^8.0.2"
+      "@tailwindcss/oxide>tar": "^8.0.2",
+      "postcss": "8.5.18"
     }
   }
 }
