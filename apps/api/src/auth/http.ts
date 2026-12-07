@@ -111,12 +111,19 @@ export class BrowserSessionsController {
     const identity = await this.auth.identify(authorization.token, authorization.subject);
     if (!identity) throw new UnauthorizedException();
     const previous = readSessionCookie(cookie);
+    let issued: string | null;
     try {
       if (previous) await this.auth.sessions.logout(previous);
-      response.setHeader("Set-Cookie", [oidcCookie(), await this.auth.sessions.issue(identity)]);
+      issued = await this.auth.sessions.issue({ ...identity, mfaVerified: authorization.mfaVerified });
     } catch {
       throw new ServiceUnavailableException();
     }
+    if (!issued) {
+      throw new UnauthorizedException(
+        "No se pudo iniciar sesión. Si acabas de configurar tu autenticador, vuelve a iniciar sesión desde /login.",
+      );
+    }
+    response.setHeader("Set-Cookie", [oidcCookie(), issued]);
     response.redirect(303, "/");
   }
 

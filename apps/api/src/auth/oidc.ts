@@ -21,7 +21,11 @@ export function createBrowserOidc(
   function configuration() {
     pending ??= import("openid-client").then((oidc) => oidc.discovery(
       issuer, options.clientId, undefined, oidc.ClientSecretBasic(options.clientSecret),
-      { [oidc.customFetch]: request, timeout: 5 },
+      {
+        [oidc.customFetch]: request,
+        timeout: 5,
+        execute: [oidc.enableNonRepudiationChecks],
+      },
     )).catch((error: unknown) => {
       pending = undefined;
       throw error;
@@ -40,6 +44,7 @@ export function createBrowserOidc(
       const target = buildAuthorizationUrl(config, {
         redirect_uri: redirect.href,
         scope: "openid",
+        prompt: "login",
         state,
         nonce,
         code_challenge: await calculatePKCECodeChallenge(verifier),
@@ -63,7 +68,12 @@ export function createBrowserOidc(
         idTokenExpected: true,
       });
       const claims = tokens.claims();
-      return claims ? { token: tokens.access_token, subject: claims.sub } : null;
+      if (!claims) return null;
+      // Keycloak marks the executions that actually verified the password and TOTP.
+      const methods: unknown = claims.amr;
+      const mfaVerified = Array.isArray(methods) && methods.every((method) => typeof method === "string")
+        && methods.includes("pwd") && methods.includes("otp");
+      return { token: tokens.access_token, subject: claims.sub, mfaVerified };
     },
   };
 }

@@ -29,6 +29,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "fixture-rsa", alg: "RS256" };
   let authorization;
   let exchanges = 0;
+  let amr;
   const runtime = auth.createAuthRuntime({
     VINCLEA_AUTH_ENABLED: "true",
     VINCLEA_BROWSER_ORIGIN: trustedOrigin,
@@ -67,9 +68,10 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal(verifier, authorization.searchParams.get("code_challenge"));
         const nonce = form.get("code") === "wrong-nonce" ? "different" : authorization.searchParams.get("nonce");
         const unsigned = encoded({ alg: "RS256", kid: jwk.kid }) + "." + encoded({
-          iss: issuer, aud: browserClientId, sub: "ci-subject", iat: now, exp: now + 120, nonce,
+          iss: issuer, aud: browserClientId, sub: "ci-subject", iat: now, exp: now + 120, nonce, amr,
         });
-        const signature = sign("sha256", Buffer.from(unsigned), privateKey).toString("base64url");
+        const signedInput = form.get("code") === "tampered-id-token" ? unsigned + "." : unsigned;
+        const signature = sign("sha256", Buffer.from(signedInput), privateKey).toString("base64url");
         return Response.json({
           access_token: "fixture-access", token_type: "Bearer", id_token: unsigned + "." + signature,
         });
@@ -77,7 +79,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       case "/introspect":
         return Response.json({
           active: new URLSearchParams(init.body).get("token") === "fixture-access",
-          iss: issuer, aud: "vinclea-ci", sub: "ci-subject", exp: now + 120,
+          iss: issuer, aud: "vinclea-ci", sub: "ci-subject", exp: now + 120, amr: ["pwd", "otp"],
         });
       default:
         return new Response(null, { status: 404 });
@@ -87,7 +89,19 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   const app = await main.createApp(runtime);
   t.after(() => app.close());
   const fixtureAdmin = new database.PrismaClient();
-  t.after(() => fixtureAdmin.$disconnect());
+  t.after(async () => {
+    try {
+      await fixtureAdmin.$executeRaw`
+        DELETE FROM public.membership_roles
+        WHERE membership_id = ${fixture(12)}::uuid AND role_id = ${fixture(13)}::uuid
+      `;
+      await fixtureAdmin.$executeRaw`
+        UPDATE public.users SET requires_mfa = false WHERE id = ${fixture(1)}::uuid
+      `;
+    } finally {
+      await fixtureAdmin.$disconnect();
+    }
+  });
   await app.listen(0, "127.0.0.1");
   const base = await app.getUrl();
   const post = (path, headers) => fetch(base + path, { method: "POST", headers, redirect: "manual" });
@@ -116,6 +130,9 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await callback("valid-code", failureCookie)).status, 401);
   assert.equal(exchanges, 1);
 
+  amr = ["pwd", "otp"];
+  assert.equal((await callback("tampered-id-token", await start())).status, 401);
+  amr = undefined;
   const successCookie = await start();
   const signedIn = await callback("valid-code", successCookie);
   assert.equal(signedIn.status, 303);
@@ -131,6 +148,13 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await readCampus(3, 6)).status, 404);
   assert.equal((await readCampus(2, 6)).status, 404);
   await fixtureAdmin.$executeRaw`
+    UPDATE public.memberships SET status = 'SUSPENDED' WHERE id = ${fixture(7)}::uuid
+  `;
+  assert.equal((await readCampus(2, 4)).status, 404);
+  await fixtureAdmin.$executeRaw`
+    UPDATE public.memberships SET status = 'ACTIVE' WHERE id = ${fixture(7)}::uuid
+  `;
+  await fixtureAdmin.$executeRaw`
     DELETE FROM public.membership_roles WHERE membership_id = ${fixture(7)}::uuid
   `;
   assert.equal((await readCampus(2, 4)).status, 404);
@@ -145,9 +169,53 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.match(signedOut.headers.get("set-cookie"), /Max-Age=0/);
   assert.equal((await readCampus(2, 4)).status, 401);
   assert.equal((await post(sessionPath + "/logout", { cookie, origin: trustedOrigin })).status, 204);
+  const issuedBeforeMfa = await fixtureAdmin.$queryRaw`
+    SELECT action FROM public.browser_session_audit
+    WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY action
+  `;
+  assert.deepEqual(issuedBeforeMfa, [{ action: "issued" }, { action: "revoked" }]);
+
+  const ordinarySession = await callback("valid-code", await start());
+  assert.equal(ordinarySession.status, 303);
+  const ordinaryCookie = ordinarySession.headers.getSetCookie()
+    .find((value) => value.startsWith("__Host-vinclea_session=")).split(";")[0];
+  await fixtureAdmin.$executeRaw`
+    INSERT INTO public.membership_roles (tenant_id, membership_id, role_id)
+    VALUES (${fixture(3)}::uuid, ${fixture(12)}::uuid, ${fixture(13)}::uuid)
+  `;
+  assert.equal((await readCampus(2, 4, ordinaryCookie)).status, 401);
+
+  for (const insufficient of [undefined, ["pwd"], ["otp"], ["pwd", "mfa"], "pwd otp", ["pwd", "otp", 1]]) {
+    amr = insufficient;
+    const denied = await callback("valid-code", await start());
+    assert.equal(denied.status, 401);
+    assert.ok(!denied.headers.getSetCookie().some((value) => value.startsWith("__Host-vinclea_session=")));
+  }
+  amr = ["pwd", "otp"];
+  const elevated = await callback("valid-code", await start());
+  assert.equal(elevated.status, 303);
+  const elevatedCookie = elevated.headers.getSetCookie()
+    .find((value) => value.startsWith("__Host-vinclea_session=")).split(";")[0];
+  assert.equal((await readCampus(2, 4, elevatedCookie)).status, 200);
+  assert.equal((await readCampus(2, 5, elevatedCookie)).status, 404);
+  assert.equal((await readCampus(3, 6, elevatedCookie)).status, 404);
+  assert.equal((await readCampus(2, 6, elevatedCookie)).status, 404);
+
+  await fixtureAdmin.$executeRaw`
+    DELETE FROM public.membership_roles
+    WHERE membership_id = ${fixture(12)}::uuid AND role_id = ${fixture(13)}::uuid
+  `;
+  await fixtureAdmin.$executeRaw`
+    UPDATE public.users SET requires_mfa = true WHERE id = ${fixture(1)}::uuid
+  `;
+  amr = ["pwd"];
+  assert.equal((await callback("valid-code", await start())).status, 401);
+  assert.equal((await readCampus(2, 4, ordinaryCookie)).status, 401);
+  assert.equal((await readCampus(2, 4, elevatedCookie)).status, 200);
+
   const events = await fixtureAdmin.$queryRaw`
     SELECT action FROM public.browser_session_audit
     WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY action
   `;
-  assert.deepEqual(events, [{ action: "issued" }, { action: "revoked" }]);
+  assert.deepEqual(events, [{ action: "issued" }, { action: "issued" }, { action: "issued" }, { action: "revoked" }]);
 });

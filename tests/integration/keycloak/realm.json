@@ -12,7 +12,9 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["https://127.0.0.1:19443/api/v1/auth/session/callback"],
+      "redirectUris": [
+        "https://127.0.0.1:19443/api/v1/auth/session/callback"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
@@ -25,6 +27,14 @@
             "included.client.audience": "vinclea-ci",
             "access.token.claim": "true",
             "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "Vinclea authentication methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": {
+            "id.token.claim": "true"
           }
         }
       ]
@@ -39,7 +49,114 @@
       "email": "keycloak-ci@example.invalid",
       "emailVerified": true,
       "enabled": true,
-      "credentials": [{ "type": "password", "value": "test-keycloak-browser-only", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-keycloak-browser-only",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "id": "ab244b42-db91-4949-bcc5-ebeaef39b154",
+      "username": "fixture-admin",
+      "firstName": "Fixture",
+      "lastName": "Admin",
+      "email": "keycloak-admin-ci@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": [
+        "vinclea-privileged"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "test-keycloak-browser-only",
+          "temporary": false
+        }
+      ]
     }
-  ]
+  ],
+  "bruteForceProtected": true,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "vinclea-privileged"
+      }
+    ]
+  },
+  "authenticationFlows": [
+    {
+      "alias": "vinclea-browser",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorConfig": "vinclea-password-amr",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false
+        },
+        {
+          "flowAlias": "vinclea-privileged-totp",
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "autheticatorFlow": true
+        }
+      ]
+    },
+    {
+      "alias": "vinclea-privileged-totp",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "vinclea-privileged-role",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorConfig": "vinclea-totp-amr",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "vinclea-password-amr",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "300"
+      }
+    },
+    {
+      "alias": "vinclea-privileged-role",
+      "config": {
+        "condUserRole": "vinclea-privileged"
+      }
+    },
+    {
+      "alias": "vinclea-totp-amr",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "300"
+      }
+    }
+  ],
+  "browserFlow": "vinclea-browser"
 }
