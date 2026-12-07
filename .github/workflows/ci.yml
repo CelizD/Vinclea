@@ -13,9 +13,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Bootstrap lockfile if absent (temporary F01)
-        run: |
-          if [ ! -f pnpm-lock.yaml ]; then pnpm install --lockfile-only --no-frozen-lockfile; fi
       - uses: actions/upload-artifact@v4
         with:
           name: pnpm-lockfile
@@ -41,7 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       - run: docker compose config --quiet
       - run: docker compose up -d --wait
       - run: pnpm --filter @vinclea/database generate
