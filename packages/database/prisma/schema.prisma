@@ -10,3 +10,98 @@ model SchemaMarker {
   version String
   @@map("schema_marker")
 }
+
+enum IdentityStatus {
+  ACTIVE
+  SUSPENDED
+  INVITED
+}
+model User {
+  id String @id @default(uuid()) @db.Uuid
+  emailNormalized String @unique @map("email_normalized")
+  status IdentityStatus @default(INVITED)
+  memberships Membership[]
+  @@map("users")
+}
+model Tenant {
+  id String @id @default(uuid()) @db.Uuid
+  slug String @unique
+  status IdentityStatus @default(INVITED)
+  timezone String
+  memberships Membership[]
+  roles Role[]
+  campuses Campus[]
+  @@map("tenants")
+}
+model Membership {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  status IdentityStatus @default(INVITED)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  roles MembershipRole[]
+  campusGrants CampusGrant[]
+  @@unique([tenantId,id])
+  @@unique([tenantId,userId])
+  @@index([userId])
+  @@map("memberships")
+}
+model Role {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  key String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  permissions RolePermission[]
+  memberships MembershipRole[]
+  @@unique([tenantId,id])
+  @@unique([tenantId,key])
+  @@map("roles")
+}
+model Permission {
+  id String @id @default(uuid()) @db.Uuid
+  key String @unique
+  roles RolePermission[]
+  @@map("permissions")
+}
+model RolePermission {
+  tenantId String @map("tenant_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+  role Role @relation(fields: [tenantId,roleId], references: [tenantId,id], onDelete: Restrict)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+  @@id([tenantId,roleId,permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+model MembershipRole {
+  tenantId String @map("tenant_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+  membership Membership @relation(fields: [tenantId,membershipId], references: [tenantId,id], onDelete: Restrict)
+  role Role @relation(fields: [tenantId,roleId], references: [tenantId,id], onDelete: Restrict)
+  @@id([tenantId,membershipId,roleId])
+  @@index([tenantId,roleId])
+  @@map("membership_roles")
+}
+model Campus {
+  id String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  code String
+  name String
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  grants CampusGrant[]
+  @@unique([tenantId,id])
+  @@unique([tenantId,code])
+  @@map("campuses")
+}
+model CampusGrant {
+  tenantId String @map("tenant_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  membership Membership @relation(fields: [tenantId,membershipId], references: [tenantId,id], onDelete: Restrict)
+  campus Campus @relation(fields: [tenantId,campusId], references: [tenantId,id], onDelete: Restrict)
+  @@id([tenantId,membershipId,campusId])
+  @@index([tenantId,campusId])
+  @@map("campus_grants")
+}
