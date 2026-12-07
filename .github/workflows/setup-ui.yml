@@ -18,6 +18,8 @@ jobs:
       - name: Initialize shadcn
         working-directory: apps/web
         run: |
+          printf 'export default {};\n' > next.config.mjs
+          node -e 'const fs=require("fs");const p="tsconfig.json";const c=JSON.parse(fs.readFileSync(p,"utf8"));c.compilerOptions={...c.compilerOptions,baseUrl:".",paths:{"@/*":["./*"]}};fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
           pnpm dlx shadcn@4.24.1 init --defaults --yes
           pnpm dlx shadcn@4.24.1 add button input label card dialog sheet dropdown-menu select table badge tooltip sonner skeleton separator checkbox switch tabs textarea alert alert-dialog popover --yes
       - run: pnpm --filter @vinclea/database generate
