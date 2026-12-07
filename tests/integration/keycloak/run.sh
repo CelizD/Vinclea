@@ -23,7 +23,7 @@ docker run --detach --name "$fixture_provider" --publish 127.0.0.1:18443:8443 \
   --https-certificate-file=/tmp/vinclea-ci-cert.pem --https-certificate-key-file=/tmp/vinclea-ci-key.pem
 
 if ! curl --silent --show-error --fail --cacert "$fixture_tls_dir/cert.pem" \
-  --retry 30 --retry-delay 2 --retry-connrefused --max-time 10 \
+  --retry 45 --retry-delay 2 --retry-all-errors --retry-max-time 110 --max-time 5 \
   https://localhost:18443/realms/vinclea-ci/.well-known/openid-configuration >/dev/null; then
   docker logs "$fixture_provider"
   exit 1
