@@ -22,6 +22,7 @@ model User {
   status IdentityStatus @default(INVITED)
   memberships Membership[]
   identities ExternalIdentity[]
+  sessions BrowserSession[]
   @@map("users")
 }
 model Tenant {
@@ -115,4 +116,16 @@ model ExternalIdentity {
   @@id([issuer,subject])
   @@index([userId])
   @@map("external_identities")
+}
+
+model BrowserSession {
+  digest String @id
+  userId String @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("browser_sessions")
 }
