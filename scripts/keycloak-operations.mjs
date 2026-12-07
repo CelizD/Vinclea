@@ -116,12 +116,6 @@ async function main() {
   const { default: database } = await import("../packages/database/dist/index.js");
   const client = new database.PrismaClient({ datasourceUrl: databaseUrl });
   try {
-    if (command === "recover") {
-      console.log(JSON.stringify(await requestPasswordRecovery({
-        issuer, subject, token, lookup: database.createIdentityLookup(client),
-      })));
-      return;
-    }
     const result = await coordinatedRevocation({
       issuer, subject, token,
       lookup: database.createIdentityLookup(client),
@@ -141,7 +135,15 @@ async function main() {
       },
     });
     console.log(JSON.stringify(result));
-    if (!result.complete) process.exitCode = 1;
+    if (!result.complete) {
+      process.exitCode = 1;
+      return;
+    }
+    if (command === "recover") {
+      console.log(JSON.stringify(await requestPasswordRecovery({
+        issuer, subject, token, lookup: database.createIdentityLookup(client),
+      })));
+    }
   } finally {
     await client.$disconnect();
   }
