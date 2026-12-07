@@ -49,3 +49,5 @@ export function createSessionStore(client: PrismaClient) {
     }
   };
 }
+
+export { findAuthorizedCampus } from "./campus-access";
