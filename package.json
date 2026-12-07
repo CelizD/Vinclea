@@ -7,9 +7,31 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "lint": "pnpm -r --if-present lint",
+    "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm -r --if-present test",
-    "build": "pnpm -r --if-present build"
+    "test": "vitest run",
+    "build": "pnpm -r --if-present build",
+    "format": "prettier --write .",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.28.0",
+    "eslint": "9.28.0",
+    "typescript-eslint": "8.33.0",
+    "typescript": "5.8.3",
+    "prettier": "3.5.3",
+    "vitest": "3.2.4",
+    "@playwright/test": "1.55.1",
+    "@types/node": "^22.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "esbuild",
+      "@tailwindcss/oxide",
+      "sharp"
+    ]
   }
 }
