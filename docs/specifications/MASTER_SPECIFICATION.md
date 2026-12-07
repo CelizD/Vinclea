@@ -49,3 +49,6 @@ FUNCTIONAL_REQUIREMENTS, DATABASE_ARCHITECTURE, BUSINESS_RULES, MULTI_TENANT_ARC
 
 ## 12. Decisiones pendientes y cierre
 Confirmar stack, granularidad temporal, modelo de materias compartidas, asignación automática de docentes opcional, prioridades y políticas de publicación, autenticación, datos personales, suscripciones, infraestructura y métricas. Validar requisitos con institución piloto real; si no participa la institución original, buscar otra. Cierre de FASE 00 requiere especificaciones complementarias coherentes, matriz de trazabilidad, ADR aprobadas y aceptación expresa del propietario. Este borrador no constituye cierre de fase ni compromiso de plazo o precio.
+
+## Adenda de revisión FASE 00 — v1.1 candidata
+La unidad académica (facultad, departamento o equivalente) es jerárquica y opcional. Tronco común significa currículo compartido, no necesariamente sesión simultánea. Publicación parcial prohibida por defecto. Consultar ADR_REGISTER y auditoría para decisiones candidatas.
