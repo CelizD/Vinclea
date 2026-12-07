@@ -1,0 +1,45 @@
+{
+  "realm": "vinclea-ci",
+  "enabled": true,
+  "registrationAllowed": false,
+  "clients": [
+    {
+      "clientId": "vinclea-ci",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "test-keycloak-client-only",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://127.0.0.1:19443/api/v1/auth/session/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "Vinclea API audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "vinclea-ci",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "5ccc0242-b92b-4ecc-9697-bc7548d1a341",
+      "username": "fixture-user",
+      "firstName": "Fixture",
+      "lastName": "User",
+      "email": "keycloak-ci@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "test-keycloak-browser-only", "temporary": false }]
+    }
+  ]
+}

@@ -54,6 +54,10 @@ jobs:
         run: |
           docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/browser-session-fixtures.sql
           node --test tests/integration/browser-session.test.mjs
+      - name: Real-provider browser sign-in with Keycloak
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          bash tests/integration/keycloak/run.sh
       - name: API and worker integration smoke
         run: |
           node apps/api/dist/main.js > /tmp/vinclea-api.log 2>&1 &

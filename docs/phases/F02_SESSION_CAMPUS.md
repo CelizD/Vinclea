@@ -22,3 +22,7 @@ La pantalla /login envía POST /api/v1/auth/session/start desde el origen de la 
 La transacción tiene cinco minutos de vigencia y se consume en PostgreSQL al verificar el estado antes de canjear el código. La cookie de transacción se elimina al completar el flujo. Para mantenimiento, eliminar mediante tareas operativas las filas vencidas de oidc_transactions.
 
 El proveedor simulado cubre callback, verificador PKCE, estado, nonce y un solo uso. La prueba con el proveedor elegido y su MFA sigue siendo una condición de cierre.
+
+## Prueba candidata con Keycloak
+
+CI inicia un realm desechable con Keycloak, una cuenta ficticia y certificados locales. Chromium completa la redirección, introduce las credenciales de prueba y comprueba tanto el acceso al campus como la revocación al cerrar sesión. Este escenario cubre la interoperabilidad OIDC con Keycloak para la Fase 02. La selección del proveedor y la comprobación de MFA privilegiado se registran por separado.
