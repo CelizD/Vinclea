@@ -24,3 +24,6 @@ Todas las decisiones siguientes están propuestas, pendientes de aprobación.
 Revisión obligatoria antes de implementación de cada decisión. Aprobación expresa del propietario registrada con fecha y alcance.
 ## Registro de avance — 2026-12-06
 El propietario autorizó continuar con la preparación del cierre candidato. ADR 001–019 constituyen la base técnica candidata; la ratificación formal del conjunto y las decisiones diferidas se registrarán al cierre. No implica aprobación de proveedores, precios ni SLA.
+
+## Ratificación del propietario
+2026-12-06: propietario autorizó las 19 decisiones como base, con proveedores, precios y políticas diferidos según sus gates. Issues sustituyen milestones inicialmente; protección main diferida temporalmente a F01.
