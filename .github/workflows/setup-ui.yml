@@ -1,0 +1,35 @@
+name: Initialize UI
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/setup-ui.yml']
+permissions:
+  contents: write
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Initialize shadcn
+        working-directory: apps/web
+        run: |
+          pnpm dlx shadcn@4.24.1 init --defaults --yes
+          pnpm dlx shadcn@4.24.1 add button input label card dialog sheet dropdown-menu select table badge tooltip sonner skeleton separator checkbox switch tabs textarea alert alert-dialog popover --yes
+      - run: pnpm --filter @vinclea/database generate
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm audit --audit-level high
+      - name: Commit validated UI
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add apps/web pnpm-lock.yaml
+          git diff --cached --quiet && exit 0
+          git commit -m 'feat(ui): initialize shadcn design foundation'
+          git push origin HEAD:main
