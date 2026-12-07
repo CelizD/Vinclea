@@ -4,6 +4,7 @@ import test from "node:test";
 import { URL, URLSearchParams } from "node:url";
 import main from "../../apps/api/dist/main.js";
 import auth from "../../apps/api/dist/auth/http.js";
+import database from "../../packages/database/dist/index.js";
 const { Response, fetch } = globalThis;
 
 const fixture = (id) => `00000000-0000-4000-9000-${String(id).padStart(12, "0")}`;
@@ -42,6 +43,8 @@ test("browser session and tenant and campus authorization over HTTP", async (t) 
   });
   const app = await main.createApp(runtime);
   t.after(() => app.close());
+  const fixtureAdmin = new database.PrismaClient();
+  t.after(() => fixtureAdmin.$disconnect());
   await app.listen(0, "127.0.0.1");
   const base = await app.getUrl();
   const get = (path, cookie) => fetch(base + path, { headers: cookie ? { cookie } : {} });
@@ -62,10 +65,24 @@ test("browser session and tenant and campus authorization over HTTP", async (t) 
   assert.equal((await get(campus(2, 5), cookie)).status, 404);
   assert.equal((await get(campus(3, 6), cookie)).status, 404);
   assert.equal((await get(campus(2, 6), cookie)).status, 404);
+  await fixtureAdmin.$executeRaw`
+    DELETE FROM public.membership_roles WHERE membership_id = ${fixture(7)}::uuid
+  `;
+  assert.equal((await get(campus(2, 4), cookie)).status, 404);
+  await fixtureAdmin.$executeRaw`
+    INSERT INTO public.membership_roles (tenant_id, membership_id, role_id)
+    VALUES (${fixture(2)}::uuid, ${fixture(7)}::uuid, ${fixture(8)}::uuid)
+  `;
   assert.equal((await post(sessionPath + "/logout", { cookie })).status, 403);
   assert.equal((await get(campus(2, 4), cookie)).status, 200);
   const signedOut = await post(sessionPath + "/logout", { cookie, origin: trustedOrigin });
   assert.equal(signedOut.status, 204);
   assert.match(signedOut.headers.get("set-cookie"), /Max-Age=0/);
   assert.equal((await get(campus(2, 4), cookie)).status, 401);
+  assert.equal((await post(sessionPath + "/logout", { cookie, origin: trustedOrigin })).status, 204);
+  const events = await fixtureAdmin.$queryRaw`
+    SELECT action FROM public.browser_session_audit
+    WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY action
+  `;
+  assert.deepEqual(events, [{ action: "issued" }, { action: "revoked" }]);
 });

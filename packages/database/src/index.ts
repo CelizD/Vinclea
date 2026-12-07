@@ -26,9 +26,14 @@ export function createSessionStore(client: PrismaClient) {
   return {
     async create(digest: string, userId: string, createdAt: Date, expiresAt: Date) {
       const count = await client.$executeRaw`
-        INSERT INTO public.browser_sessions (digest,user_id,created_at,expires_at)
-        SELECT ${digest},id,${createdAt},${expiresAt} FROM public.users
-        WHERE id=${userId}::uuid AND status='ACTIVE'
+        WITH issued AS (
+          INSERT INTO public.browser_sessions (digest, user_id, created_at, expires_at)
+          SELECT ${digest}, id, ${createdAt}, ${expiresAt} FROM public.users
+          WHERE id = ${userId}::uuid AND status = 'ACTIVE'
+          RETURNING user_id
+        )
+        INSERT INTO public.browser_session_audit (actor_user_id, action)
+        SELECT user_id, 'issued' FROM issued
       `;
       return count === 1;
     },
@@ -43,8 +48,13 @@ export function createSessionStore(client: PrismaClient) {
     },
     async revoke(digest: string) {
       await client.$executeRaw`
-        UPDATE public.browser_sessions SET revoked_at=now()
-        WHERE digest=${digest} AND revoked_at IS NULL
+        WITH revoked AS (
+          UPDATE public.browser_sessions SET revoked_at = now()
+          WHERE digest = ${digest} AND revoked_at IS NULL
+          RETURNING user_id
+        )
+        INSERT INTO public.browser_session_audit (actor_user_id, action)
+        SELECT user_id, 'revoked' FROM revoked
       `;
     }
   };

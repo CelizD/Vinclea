@@ -23,6 +23,7 @@ model User {
   memberships Membership[]
   identities ExternalIdentity[]
   sessions BrowserSession[]
+  sessionAudits BrowserSessionAudit[]
   @@map("users")
 }
 model Tenant {
@@ -128,4 +129,14 @@ model BrowserSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("browser_sessions")
+}
+
+model BrowserSessionAudit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String @map("actor_user_id") @db.Uuid
+  action String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  @@index([actorUserId, occurredAt], map: "browser_session_audit_actor_time_idx")
+  @@map("browser_session_audit")
 }

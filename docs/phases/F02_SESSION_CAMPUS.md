@@ -10,4 +10,6 @@ RF-11. Candidato vinculado al issue #3. La API de desarrollo permite intercambia
 
 Las rutas se habilitan con VINCLEA_AUTH_ENABLED=true. Configurar VINCLEA_BROWSER_ORIGIN con el origen HTTPS público exacto y dirigir /api/v1 al API bajo ese mismo origen. Configurar la introspección RFC 7662 con el proveedor. Usar credenciales de inicio de sesión distintas y limitadas para RUNTIME_DATABASE_URL (vinclea_runtime) y AUTH_DATABASE_URL (vinclea_auth). DATABASE_URL corresponde a las migraciones. Las pruebas de integración usan un proveedor simulado y credenciales PostgreSQL separadas.
 
-El cierre requiere un proveedor configurado y validado, PKCE, MFA para administradores, auditoría y verificación del flujo real de autenticación.
+Emitir o revocar una sesión registra un evento con actor, acción y hora en la misma sentencia que el cambio de sesión. El rol de autenticación solo puede insertar en la bitácora. Los registros no contienen tokens ni cookies.
+
+El cierre requiere un proveedor configurado y validado, PKCE, MFA para administradores y verificación del flujo real de autenticación.
