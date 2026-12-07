@@ -1,0 +1,34 @@
+name: Security review
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/security-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: All dependency advisories
+        run: pnpm audit --audit-level moderate
+        continue-on-error: true
+      - name: Production dependency advisories
+        run: pnpm audit --prod --audit-level moderate
+        continue-on-error: true
+      - name: Export detailed reports
+        run: |
+          pnpm audit --json > audit-all.json || true
+          pnpm audit --prod --json > audit-production.json || true
+          node -e 'for(const p of ["audit-all.json","audit-production.json"]){const a=require("./"+p);if(!a.metadata)throw Error("Invalid audit response: "+p);console.log(p,JSON.stringify(a.metadata));}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: audit-*.json
+      - run: pnpm audit --audit-level high
