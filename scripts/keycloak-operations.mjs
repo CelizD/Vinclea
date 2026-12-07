@@ -47,19 +47,43 @@ export async function checkProvider(issuer, request = globalThis.fetch) {
     backchannelAdvertised: metadata.backchannel_logout_supported === true };
 }
 
-export async function revokeAtKeycloak(issuer, subject, token, request = globalThis.fetch) {
+function userAdminUrl(issuer, subject, token) {
   const url = keycloakIssuer(issuer);
   if (!UUID.test(subject) || typeof token !== "string" || !token.trim() || /\s/.test(token)) {
     throw new Error("Invalid subject or missing operator access token");
   }
   const index = url.pathname.lastIndexOf("/realms/");
   const realm = url.pathname.slice(index + "/realms/".length);
-  url.pathname = url.pathname.slice(0, index) + "/admin/realms/" + realm + "/users/" + subject + "/logout";
-  const response = await request(url.href, {
+  url.pathname = url.pathname.slice(0, index) + "/admin/realms/" + realm + "/users/" + subject;
+  return url.href;
+}
+
+export async function revokeAtKeycloak(issuer, subject, token, request = globalThis.fetch) {
+  const response = await request(userAdminUrl(issuer, subject, token) + "/logout", {
     method: "POST", redirect: "error", signal: globalThis.AbortSignal.timeout(10000),
     headers: { Authorization: "Bearer " + token },
   });
   if (response.status !== 204) throw new Error("Keycloak logout was not confirmed");
+}
+
+// Keycloak owns the single-use action link. Never reset or remove the MFA factor here.
+export async function requestPasswordRecovery({ issuer, subject, token, lookup, request = globalThis.fetch }) {
+  const url = userAdminUrl(issuer, subject, token);
+  const identity = await lookup(issuer, subject);
+  if (!identity || identity.status !== "ACTIVE") throw new Error("Recovery not available");
+  const headers = { Authorization: "Bearer " + token };
+  const account = await request(url, { headers, redirect: "error", signal: globalThis.AbortSignal.timeout(5000) });
+  if (!account.ok) throw new Error("Recovery not available");
+  const user = await account.json();
+  if (user.id !== subject || user.enabled !== true || user.emailVerified !== true ||
+      typeof user.email !== "string" || !user.email.trim()) throw new Error("Recovery not available");
+  const response = await request(url + "/execute-actions-email?lifespan=900", {
+    method: "PUT", redirect: "error", signal: globalThis.AbortSignal.timeout(10000),
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(["UPDATE_PASSWORD"]),
+  });
+  if (response.status !== 204) throw new Error("Recovery email not confirmed");
+  return { requested: true };
 }
 
 // The caller must be an authorized operator. No new database roles or grants.
@@ -83,8 +107,8 @@ async function main() {
     console.log(JSON.stringify(await checkProvider(issuer)));
     return;
   }
-  if (command !== "revoke" || !UUID.test(subject ?? "") || confirmation !== "--apply") {
-    throw new Error("Usage: check | revoke <Keycloak subject UUID> --apply");
+  if (!["revoke", "recover"].includes(command) || !UUID.test(subject ?? "") || confirmation !== "--apply") {
+    throw new Error("Usage: check | revoke|recover <Keycloak subject UUID> --apply");
   }
   const token = process.env.KEYCLOAK_OPERATOR_TOKEN;
   const databaseUrl = process.env.AUTH_DATABASE_URL;
@@ -92,6 +116,12 @@ async function main() {
   const { default: database } = await import("../packages/database/dist/index.js");
   const client = new database.PrismaClient({ datasourceUrl: databaseUrl });
   try {
+    if (command === "recover") {
+      console.log(JSON.stringify(await requestPasswordRecovery({
+        issuer, subject, token, lookup: database.createIdentityLookup(client),
+      })));
+      return;
+    }
     const result = await coordinatedRevocation({
       issuer, subject, token,
       lookup: database.createIdentityLookup(client),
