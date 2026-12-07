@@ -23,3 +23,39 @@ test("foundation fits mobile viewport and exposes keyboard focus", async ({ page
   await expect(page.getByLabel("Tema")).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`semantic contrast in ${theme} theme`, async ({ page }) => {
+    await page.goto("/");
+    await page.getByLabel("Tema").selectOption(theme);
+    const ratios = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      const luminance = (token: string) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = style.getPropertyValue(token).trim();
+        ctx.fillRect(0, 0, 1, 1);
+        const rgb = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3).map(v => {
+          const s = v / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+      };
+      return [
+        ["--foreground", "--background", 4.5],
+        ["--muted-foreground", "--background", 4.5],
+        ["--muted-foreground", "--card", 4.5],
+        ["--primary-foreground", "--primary", 4.5],
+        ["--primary", "--background", 4.5],
+        ["--card-foreground", "--card", 4.5],
+        ["--success", "--background", 4.5],
+        ["--warning", "--background", 4.5],
+        ["--ring", "--background", 3],
+      ].map(([fg, bg, minimum]) => {
+        const a = luminance(String(fg)), b = luminance(String(bg));
+        return { pair: fg + "/" + bg, ratio: (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05), minimum: Number(minimum) };
+      });
+    });
+    for (const r of ratios) expect(r.ratio, r.pair).toBeGreaterThanOrEqual(r.minimum);
+  });
+}
