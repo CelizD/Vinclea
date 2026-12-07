@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: VINCLEA Platform Administration
+  version: 0.1.0
+  description: Candidate contract for RF-10.01 and RF-10.02.
+servers:
+  - url: /api/v1
+security:
+  - BrowserSession: []
+paths:
+  /platform/tenants:
+    get:
+      operationId: listInstitutions
+      summary: List institutions for a platform administrator.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Institution list visible to the platform administrator.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstitutionPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: onboardInstitution
+      summary: Create an institution and its first administrator invitation atomically.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingRequest"
+      responses:
+        "201":
+          description: Institution created using the requested slug.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Institution"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/tenants/{id}/status:
+    patch:
+      operationId: changeInstitutionStatus
+      summary: Change institution status and audit the authorized transition.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/InstitutionStatus"
+      responses:
+        "200":
+          description: Institution after the status change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Institution"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/plans:
+    get:
+      operationId: listPlanVersions
+      summary: List versioned plans for a platform administrator.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Page of plan versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createPlanVersion
+      summary: Create an immutable version of plan rights.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPlanVersion"
+      responses:
+        "201":
+          description: Version assigned by the platform.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanVersion"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+components:
+  securitySchemes:
+    BrowserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-vinclea_session
+      description: Active session issued after verified privileged authentication.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string, minLength: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  schemas:
+    InstitutionStatus:
+      type: string
+      enum: [INVITED, ACTIVE, SUSPENDED]
+    Institution:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, timezone, status]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+        name: { type: string, minLength: 1 }
+        timezone: { type: string, description: IANA time zone identifier. }
+        status: { $ref: "#/components/schemas/InstitutionStatus" }
+    OnboardingRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, name, timezone, administratorEmail]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+        name: { type: string, minLength: 1 }
+        timezone: { type: string, description: IANA time zone identifier. }
+        administratorEmail: { type: string, format: email }
+    Entitlement:
+      type: object
+      additionalProperties: false
+      required: [key, limit]
+      properties:
+        key: { type: string, minLength: 1 }
+        limit:
+          type: [integer, "null"]
+          minimum: 0
+          description: Null represents a right without a numerical limit.
+    NewPlanVersion:
+      type: object
+      additionalProperties: false
+      required: [key, name, entitlements]
+      properties:
+        key: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        entitlements:
+          type: array
+          items: { $ref: "#/components/schemas/Entitlement" }
+    PlanVersion:
+      type: object
+      additionalProperties: false
+      required: [id, key, name, version, entitlements]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        version: { type: integer, minimum: 1 }
+        entitlements:
+          type: array
+          items: { $ref: "#/components/schemas/Entitlement" }
+    InstitutionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Institution" }
+        nextCursor: { type: [string, "null"] }
+    PlanPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PlanVersion" }
+        nextCursor: { type: [string, "null"] }
+  responses:
+    Unauthenticated:
+      description: The browser session is missing, expired or revoked.
+    Forbidden:
+      description: Platform permission or verified MFA is missing, or the mutation origin is invalid.
+    Missing:
+      description: The requested institution does not exist.
+    Conflict:
+      description: The slug, requested status transition or idempotency key conflicts with current state.
+    InvalidInput:
+      description: The request failed validation.

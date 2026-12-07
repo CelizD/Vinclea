@@ -5,9 +5,9 @@ INSERT INTO public.users (id, email_normalized, status)
 VALUES ('00000000-0000-4000-9000-000000000001', 'session-ci@example.invalid', 'ACTIVE');
 INSERT INTO public.external_identities (issuer, subject, user_id)
 VALUES ('https://identity.example.invalid', 'ci-subject', '00000000-0000-4000-9000-000000000001');
-INSERT INTO public.tenants (id, slug, status, timezone) VALUES
-  ('00000000-0000-4000-9000-000000000002', 'session-ci-a', 'ACTIVE', 'UTC'),
-  ('00000000-0000-4000-9000-000000000003', 'session-ci-b', 'ACTIVE', 'UTC');
+INSERT INTO public.tenants (id, slug, name, status, timezone) VALUES
+  ('00000000-0000-4000-9000-000000000002', 'session-ci-a', 'Session CI A', 'ACTIVE', 'UTC'),
+  ('00000000-0000-4000-9000-000000000003', 'session-ci-b', 'Session CI B', 'ACTIVE', 'UTC');
 INSERT INTO public.campuses (id, tenant_id, code, name) VALUES
   ('00000000-0000-4000-9000-000000000004', '00000000-0000-4000-9000-000000000002', 'ONE', 'Campus One'),
   ('00000000-0000-4000-9000-000000000005', '00000000-0000-4000-9000-000000000002', 'TWO', 'Campus Two'),
