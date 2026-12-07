@@ -1,5 +1,5 @@
 # FASE 01 — Evidencias de aceptación
-Estado: candidato a cierre; pendiente protección de main y aprobación formal.
+Estado: cerrada con excepción administrativa autorizada.
 Issue #2.
 
 ## Evidencia verificada
@@ -12,3 +12,6 @@ Issue #2.
 
 ## Límites y condiciones
 No es apto para producción. Las pruebas de contraste no constituyen certificación WCAG. La guía local no ha sido ejecutada íntegramente en Windows. La protección de main requiere intervención del administrador; no se verificó su activación. No cerrar issue ni iniciar fase 02 hasta aprobación y protección o excepción explícita.
+
+## Cierre autorizado
+CI documental 47747657842 aprobado. El propietario autorizó continuar temporalmente sin protección de main. La fase queda cerrada con esta excepción administrativa pendiente de resolver antes de producción.
