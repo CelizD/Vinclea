@@ -1,0 +1,14 @@
+CREATE TYPE "IdentityStatus" AS ENUM ('ACTIVE','SUSPENDED','INVITED');
+CREATE TABLE users (id uuid PRIMARY KEY, email_normalized text NOT NULL UNIQUE CHECK (email_normalized = lower(btrim(email_normalized)) AND length(email_normalized)>0), status "IdentityStatus" NOT NULL DEFAULT 'INVITED');
+CREATE TABLE tenants (id uuid PRIMARY KEY, slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'), status "IdentityStatus" NOT NULL DEFAULT 'INVITED', timezone text NOT NULL CHECK (length(btrim(timezone))>0));
+CREATE TABLE memberships (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE, status "IdentityStatus" NOT NULL DEFAULT 'INVITED', UNIQUE(tenant_id,id), UNIQUE(tenant_id,user_id));
+CREATE INDEX memberships_user_id_idx ON memberships(user_id);
+CREATE TABLE roles (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE, key text NOT NULL CHECK(length(btrim(key))>0), UNIQUE(tenant_id,id), UNIQUE(tenant_id,key));
+CREATE TABLE permissions (id uuid PRIMARY KEY, key text NOT NULL UNIQUE CHECK(length(btrim(key))>0));
+CREATE TABLE role_permissions (tenant_id uuid NOT NULL, role_id uuid NOT NULL, permission_id uuid NOT NULL REFERENCES permissions(id) ON DELETE RESTRICT ON UPDATE CASCADE, PRIMARY KEY(tenant_id,role_id,permission_id), FOREIGN KEY(tenant_id,role_id) REFERENCES roles(tenant_id,id) ON DELETE RESTRICT ON UPDATE CASCADE);
+CREATE INDEX role_permissions_permission_id_idx ON role_permissions(permission_id);
+CREATE TABLE membership_roles (tenant_id uuid NOT NULL, membership_id uuid NOT NULL, role_id uuid NOT NULL, PRIMARY KEY(tenant_id,membership_id,role_id), FOREIGN KEY(tenant_id,membership_id) REFERENCES memberships(tenant_id,id) ON DELETE RESTRICT ON UPDATE CASCADE, FOREIGN KEY(tenant_id,role_id) REFERENCES roles(tenant_id,id) ON DELETE RESTRICT ON UPDATE CASCADE);
+CREATE INDEX membership_roles_tenant_id_role_id_idx ON membership_roles(tenant_id,role_id);
+CREATE TABLE campuses (id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT ON UPDATE CASCADE, code text NOT NULL CHECK(length(btrim(code))>0), name text NOT NULL CHECK(length(btrim(name))>0), UNIQUE(tenant_id,id), UNIQUE(tenant_id,code));
+CREATE TABLE campus_grants (tenant_id uuid NOT NULL, membership_id uuid NOT NULL, campus_id uuid NOT NULL, PRIMARY KEY(tenant_id,membership_id,campus_id), FOREIGN KEY(tenant_id,membership_id) REFERENCES memberships(tenant_id,id) ON DELETE RESTRICT ON UPDATE CASCADE, FOREIGN KEY(tenant_id,campus_id) REFERENCES campuses(tenant_id,id) ON DELETE RESTRICT ON UPDATE CASCADE);
+CREATE INDEX campus_grants_tenant_id_campus_id_idx ON campus_grants(tenant_id,campus_id);
