@@ -1,0 +1,16 @@
+{
+  "name": "@vinclea/worker",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "bullmq": "^5.0.0"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3",
+    "@types/node": "^22.0.0"
+  }
+}
