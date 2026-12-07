@@ -38,11 +38,21 @@ INSERT INTO external_identities VALUES ('https://id.example.invalid','subject','
 SET LOCAL ROLE vinclea_auth;
 DO $$ BEGIN
   IF (SELECT count(*) FROM external_identities e JOIN users u ON u.id=e.user_id WHERE e.issuer='https://id.example.invalid' AND e.subject='subject' AND u.status='ACTIVE') <> 1 THEN RAISE EXCEPTION 'Identity lookup failed'; END IF;
-  IF has_column_privilege(current_user,'users','email_normalized','SELECT') OR has_table_privilege(current_user,'memberships','SELECT') OR has_table_privilege(current_user,'external_identities','INSERT') THEN RAISE EXCEPTION 'Excess auth privileges'; END IF;
+  IF has_column_privilege(current_user,'users','email_normalized','SELECT')
+    OR has_table_privilege(current_user,'memberships','SELECT')
+    OR has_table_privilege(current_user,'external_identities','INSERT')
+    OR has_column_privilege(current_user,'users','requires_mfa','UPDATE')
+    OR has_column_privilege(current_user,'browser_sessions','mfa_verified','UPDATE') THEN
+    RAISE EXCEPTION 'Excess auth privileges';
+  END IF;
 END $$;
 RESET ROLE;
 SET LOCAL ROLE vinclea_runtime;
 DO $$ BEGIN
-  IF has_column_privilege(current_user,'external_identities','subject','SELECT') THEN RAISE EXCEPTION 'Runtime identity exposure'; END IF;
+  IF has_column_privilege(current_user,'external_identities','subject','SELECT')
+    OR has_function_privilege(current_user,'public.user_requires_mfa(uuid)','EXECUTE')
+    OR has_table_privilege(current_user,'browser_sessions','SELECT') THEN
+    RAISE EXCEPTION 'Runtime identity or authentication policy exposure';
+  END IF;
 END $$;
 ROLLBACK;

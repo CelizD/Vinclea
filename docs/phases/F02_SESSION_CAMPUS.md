@@ -5,9 +5,9 @@ RF-11. Candidato vinculado al issue #3. La API autentica mediante un proveedor O
 | Método y ruta | Requisitos | Resultado |
 |---|---|---|
 | POST /api/v1/auth/session/start | Origen HTTPS configurado | 303 al proveedor y cookie de transacción |
-| GET /api/v1/auth/session/callback | Transacción vigente, código válido y usuario activo vinculado por emisor y sujeto | 303 al inicio y cookie de sesión con plazo máximo de ocho horas |
+| GET /api/v1/auth/session/callback | Transacción vigente, código válido, identidad activa y MFA acreditado para cuentas privilegiadas | 303 al inicio y cookie de sesión con plazo máximo de ocho horas, o 401 si falla la autenticación |
 | POST /api/v1/auth/session/logout | Origen HTTPS configurado y cookie de sesión si está presente | 204, revoca la sesión y elimina la cookie |
-| GET /api/v1/institutions/{tenantId}/campuses/{campusId} | Sesión activa, institución activa, membresía activa, permiso campus:read y concesión sobre el campus | 200 con id, code y name, 401 sin sesión válida o 404 sin acceso al recurso |
+| GET /api/v1/institutions/{tenantId}/campuses/{campusId} | Sesión activa con nivel suficiente, institución activa, membresía activa, permiso campus:read y concesión sobre el campus | 200 con id, code y name, 401 sin sesión válida o 404 sin acceso al recurso |
 
 Las rutas se habilitan con VINCLEA_AUTH_ENABLED=true. Configurar VINCLEA_BROWSER_ORIGIN con el origen HTTPS público exacto y dirigir /api/v1 al API bajo ese mismo origen. Configurar la introspección RFC 7662 con el proveedor. Usar credenciales de inicio de sesión distintas y limitadas para RUNTIME_DATABASE_URL (vinclea_runtime) y AUTH_DATABASE_URL (vinclea_auth). DATABASE_URL corresponde a las migraciones. Las pruebas de integración usan un proveedor simulado y credenciales PostgreSQL separadas.
 
@@ -21,8 +21,16 @@ La pantalla /login envía POST /api/v1/auth/session/start desde el origen de la 
 
 La transacción tiene cinco minutos de vigencia y se consume en PostgreSQL al verificar el estado antes de canjear el código. La cookie de transacción se elimina al completar el flujo. Para mantenimiento, eliminar mediante tareas operativas las filas vencidas de oidc_transactions.
 
-El proveedor simulado cubre callback, verificador PKCE, estado, nonce y un solo uso. La prueba con el proveedor elegido y su MFA sigue siendo una condición de cierre.
+## F02.01 — MFA privilegiado con Keycloak
 
-## Prueba candidata con Keycloak
+- En PostgreSQL, marcar con `roles.requires_mfa` los roles privilegiados de cada institución, incluidos los roles personalizados. El rol con clave `admin` exige MFA automáticamente. Usar `users.requires_mfa` para cuentas privilegiadas de plataforma, incluso sin membresía institucional. Cualquier rol privilegiado asignado mediante una membresía activa en una institución activa exige MFA en toda la sesión.
+- En Keycloak, asignar el rol de realm `vinclea-privileged` a las mismas cuentas como parte del alta o cambio de privilegios. Configurar un cliente confidencial con flujo estándar y PKCE S256, y deshabilitar Direct Access Grants. Usar un flujo Browser con formulario de usuario y contraseña obligatorio, seguido de un subflujo condicional por ese rol con `OTP Form` obligatorio. Habilitar la acción `Configure OTP` y configurar la política OTP en modo TOTP. Si se reutiliza un realm, sustituir las credenciales HOTP heredadas de cuentas privilegiadas por credenciales TOTP antes de habilitar el cliente. El realm de prueba muestra la configuración completa con datos ficticios. [Configuración del realm de CI](../../tests/integration/keycloak/realm.json)
+- En las ejecuciones de contraseña y TOTP, configurar las referencias `pwd` y `otp`, respectivamente, y un plazo que cubra el flujo OIDC. El realm de CI usa 300 segundos, que coinciden con la transacción OIDC. Agregar el mapper **Authentication Method Reference (AMR)** al ID token del cliente. La API pide autenticación interactiva en cada inicio de sesión. Si el primer acceso inscribe un autenticador, completar la inscripción en Keycloak y volver a iniciar sesión desde `/login` para validar un código en el formulario OTP.
+- El API valida la firma y los claims OIDC del ID token y coteja su sujeto con el del token de acceso introspectado. Solo reconoce el nivel contraseña + TOTP si `amr` contiene ambas referencias. PostgreSQL guarda el nivel junto al digest de sesión y vuelve a comprobar las asignaciones locales en cada solicitud protegida. Si la cuenta pasa a ser privilegiada, una sesión de un solo factor deja de servir mientras tenga ese privilegio. Las sesiones emitidas antes de la migración se consideran de un solo factor. El MFA conserva los requisitos de membresía, permiso y concesión de campus.
+- Keycloak administra los secretos TOTP. El API conserva el indicador de nivel y los eventos de emisión y revocación. Aplicar la migración con el rol de migraciones. El rol runtime conserva sus políticas RLS y el rol de autenticación solo obtiene un resultado booleano de la función que comprueba si una cuenta exige MFA.
 
-CI inicia un realm desechable con Keycloak, una cuenta ficticia y certificados locales. Chromium completa la redirección, introduce las credenciales de prueba y comprueba tanto el acceso al campus como la revocación al cerrar sesión. Este escenario cubre la interoperabilidad OIDC con Keycloak para la Fase 02. La selección del proveedor y la comprobación de MFA privilegiado se registran por separado.
+## Verificación y criterios pendientes
+
+CI ejecuta las migraciones y las pruebas PostgreSQL con dos instituciones. La integración API simula OIDC para comprobar firma, state, nonce, PKCE, consumo único, nivel insuficiente y cambios de privilegios. La prueba del navegador con Keycloak cubre inicio ordinario, inscripción TOTP, rechazo de código incorrecto, inicio privilegiado y revocación. Ambas integraciones verifican que una sesión con MFA tampoco habilita otro campus ni otra institución.
+
+El realm de CI es desechable. Para cerrar la fase quedan pendientes la selección formal y verificación operativa del proveedor, la política de recuperación y revocación en el proveedor según ADR 020, y la aprobación del propietario.
