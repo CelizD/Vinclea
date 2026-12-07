@@ -89,3 +89,6 @@ Cada requisito indica comportamiento y aceptación verificable. Los permisos se 
 8. Suscripción cambia de estado sin mezclar datos ni borrar información.
 ## Pendientes de aprobación
 Granularidad temporal, reglas exactas de sesiones compartidas, asignación docente automática, permisos delegables, publicación pública, política de importación, estados comerciales, facturación y retención. Los requisitos propuestos no se consideran aprobados por este borrador. No incluye precios, calificaciones, asistencia, inscripciones ni colegiaturas.
+
+## Adenda de revisión FASE 00 — v1.1 candidata
+RF-01.05: unidades académicas jerárquicas opcionales, sin ciclos y dentro del tenant/campus autorizado. RF-03.04: distinguir currículo común de sesión conjunta explícita. RF-01.04: patrón semanal con excepciones fechadas. RF-07.01: rechazar publicación incompleta por defecto. RF-08.03: importación atómica por lote con revisión de cambios desde prevalidación.
