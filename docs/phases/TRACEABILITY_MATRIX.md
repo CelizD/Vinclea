@@ -15,3 +15,11 @@ Estado: plan de pruebas, no evidencia ejecutada.
 | RF-11 | 01,19 | 02,12 | acceso cruzado y escalamiento rechazados |
 | RF-12 | 02,03,20 | 05,08 | copia selectiva, histórico inmutable |
 Cada subrequisito RF-xx.yy debe recibir caso individual y evidencia en su fase. Ningún caso se marca aprobado sin ejecución.
+## Ampliación v1.1
+| Regla | Requisito | Fase | Caso pendiente |
+|---|---|---|---|
+| BR-21 | RF-03.04 | 05,07 | currículo común sin simultaneidad; sesión conjunta explícita |
+| BR-22 | RF-07.01 | 08 | rechazar publicación parcial |
+| BR-23 | RF-01.04, RF-05.03 | 04,07 | excepción fechada y conflicto efectivo |
+| BR-24 | RF-08.03 | 09 | lote inválido no modifica datos; revisión obsoleta rechazada |
+| BR-01 | RF-01.05 | 04 | jerarquía sin ciclos y alcance autorizado |
