@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkProvider, coordinatedRevocation, keycloakIssuer } from "../../../scripts/keycloak-operations.mjs";
+import { checkProvider, coordinatedRevocation, keycloakIssuer, requestPasswordRecovery } from "../../../scripts/keycloak-operations.mjs";
 
 const issuer = "https://keycloak.example.invalid/realms/vinclea";
 const subject = "11111111-1111-4111-8111-111111111111";
@@ -64,4 +64,39 @@ test("unknown identity makes no changes; partial failure is not success", async 
     ...base, lookup: async () => true, request: async () => ({ status: 204 }),
     revokeLocal: async () => { throw new Error("unavailable"); },
   }), { provider: true, local: false, complete: false });
+});
+
+test("recovery sends only a short-lived password update to a verified active account", async () => {
+  let sent = 0;
+  const result = await requestPasswordRecovery({
+    issuer, subject, token: "fixture-token", lookup: async () => ({ status: "ACTIVE" }),
+    request: async (url, options) => {
+      if (url.endsWith(subject)) return ok({ id: subject, enabled: true, emailVerified: true, email: "fixture@example.invalid" });
+      assert.ok(url.endsWith("/execute-actions-email?lifespan=900"));
+      assert.equal(options.method, "PUT");
+      assert.deepEqual(JSON.parse(options.body), ["UPDATE_PASSWORD"]);
+      sent++;
+      return { status: 204 };
+    },
+  });
+  assert.deepEqual(result, { requested: true });
+  assert.equal(sent, 1);
+});
+
+test("recovery rejects unverified, disabled, mismatched and suspended accounts", async () => {
+  const base = { issuer, subject, token: "fixture-token", lookup: async () => ({ status: "ACTIVE" }) };
+  for (const account of [
+    { id: subject, enabled: true, emailVerified: false, email: "fixture@example.invalid" },
+    { id: subject, enabled: false, emailVerified: true, email: "fixture@example.invalid" },
+    { id: "other", enabled: true, emailVerified: true, email: "fixture@example.invalid" },
+  ]) await assert.rejects(() => requestPasswordRecovery({
+    ...base, request: async (url) => {
+      assert.ok(url.endsWith(subject));
+      return ok(account);
+    },
+  }));
+  await assert.rejects(() => requestPasswordRecovery({
+    ...base, lookup: async () => ({ status: "SUSPENDED" }),
+    request: async () => assert.fail("unexpected provider request"),
+  }));
 });
