@@ -31,3 +31,18 @@ DO $$ BEGIN
   IF public.current_tenant_id() IS NOT NULL THEN RAISE EXCEPTION 'Context survived transaction'; END IF;
 END $$;
 RESET ROLE;
+
+BEGIN;
+INSERT INTO users(id,email_normalized,status) VALUES ('00000000-0000-4000-8000-000000000099','auth@example.invalid','ACTIVE');
+INSERT INTO external_identities VALUES ('https://id.example.invalid','subject','00000000-0000-4000-8000-000000000099');
+SET LOCAL ROLE vinclea_auth;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM external_identities e JOIN users u ON u.id=e.user_id WHERE e.issuer='https://id.example.invalid' AND e.subject='subject' AND u.status='ACTIVE') <> 1 THEN RAISE EXCEPTION 'Identity lookup failed'; END IF;
+  IF has_column_privilege(current_user,'users','email_normalized','SELECT') OR has_table_privilege(current_user,'memberships','SELECT') OR has_table_privilege(current_user,'external_identities','INSERT') THEN RAISE EXCEPTION 'Excess auth privileges'; END IF;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_runtime;
+DO $$ BEGIN
+  IF has_column_privilege(current_user,'external_identities','subject','SELECT') THEN RAISE EXCEPTION 'Runtime identity exposure'; END IF;
+END $$;
+ROLLBACK;
