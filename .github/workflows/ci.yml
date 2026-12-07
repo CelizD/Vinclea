@@ -26,6 +26,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm audit --audit-level high
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test
   infrastructure:
@@ -47,6 +48,18 @@ jobs:
       - run: pnpm --filter @vinclea/database migrate
       - run: docker compose exec -T postgres psql -U vinclea -d vinclea -c "SELECT * FROM schema_marker;"
       - run: docker compose exec -T redis redis-cli ping
+      - run: pnpm --filter @vinclea/api build
+      - run: pnpm --filter @vinclea/worker build
+      - name: API and worker integration smoke
+        run: |
+          node apps/api/dist/main.js > /tmp/vinclea-api.log 2>&1 &
+          API_PID=$!
+          node apps/worker/dist/main.js > /tmp/vinclea-worker.log 2>&1 &
+          WORKER_PID=$!
+          trap 'kill "$API_PID" "$WORKER_PID" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3001/health
+          cd apps/worker
+          node -e 'const {Queue,QueueEvents}=require("bullmq"); (async()=>{const connection={host:"127.0.0.1",port:6379};const q=new Queue("vinclea-smoke",{connection});const e=new QueueEvents("vinclea-smoke",{connection});try{await e.waitUntilReady();const j=await q.add("health",{});const result=await j.waitUntilFinished(e,15000);if(result.status!=="ok")throw Error("Unexpected worker result");}finally{await e.close();await q.close();}})().catch(e=>{console.error(e);process.exitCode=1;})'
       - if: always()
         run: docker compose down -v
   python:
