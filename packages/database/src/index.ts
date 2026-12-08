@@ -93,3 +93,8 @@ export async function acceptInstitutionInvitation(client: PrismaClient, digest: 
   const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue}}>>`SELECT public.accept_institution_invitation(${digest}, ${id}::uuid) AS result`;
   return rows[0]?.result;
 }
+
+export async function manageInstitutionInvitation(client: PrismaClient, digest: string, id: string, action: "reissue" | "revoke", key: string) {
+  const rows = await client.$queryRaw<Array<{result: {outcome: string; invitationId?: string; previousInvitationId?: string | null; status?: "PENDING" | "REVOKED"}}>>`SELECT public.manage_institution_invitation(${digest}, ${id}::uuid, ${action}, ${key}) AS result`;
+  return rows[0]?.result;
+}

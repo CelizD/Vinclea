@@ -31,6 +31,8 @@ model User {
   platformOnboardingManager PlatformOnboardingManager?
   invitationsCreated InstitutionInvitation[] @relation("InvitationCreator")
   invitationsAccepted InstitutionInvitation[] @relation("InvitationAcceptor")
+  invitationsRevoked InstitutionInvitation[] @relation("InvitationRevoker")
+  invitationActions InstitutionInvitationAction[]
   platformStatusManager PlatformStatusManager?
   platformStatusChanges PlatformStatusChange[]
   @@map("users")
@@ -47,7 +49,7 @@ model Tenant {
   academicPeriods AcademicPeriod[]
   academicSubjects AcademicSubject[]
   academicTeachers AcademicTeacher[]
-  institutionInvitation InstitutionInvitation?
+  institutionInvitations InstitutionInvitation[]
   platformEdits PlatformInstitutionEdit[]
   platformStatusChanges PlatformStatusChange[]
   @@map("tenants")
@@ -372,7 +374,7 @@ model PlatformOnboardingManager {
 
 model InstitutionInvitation {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId String @unique @map("tenant_id") @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
   createdBy String @map("created_by") @db.Uuid
   administratorEmail String @map("administrator_email")
   idempotencyKey String @map("idempotency_key")
@@ -382,10 +384,31 @@ model InstitutionInvitation {
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
   acceptedBy String? @map("accepted_by") @db.Uuid
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedBy String? @map("revoked_by") @db.Uuid
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  supersedesId String? @unique @map("supersedes_id") @db.Uuid
+  revoker User? @relation("InvitationRevoker", fields: [revokedBy], references: [id], onDelete: Restrict)
+  supersedes InstitutionInvitation? @relation("InvitationReplacement", fields: [supersedesId], references: [id], onDelete: Restrict)
+  replacement InstitutionInvitation? @relation("InvitationReplacement")
+  actions InstitutionInvitationAction[]
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   creator User @relation("InvitationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   acceptor User? @relation("InvitationAcceptor", fields: [acceptedBy], references: [id], onDelete: Restrict)
-  @@unique([createdBy, idempotencyKey])
+  // Partial unique indexes for initial idempotency and current invitation are maintained in SQL.
+  @@index([tenantId], map: "institution_invitations_tenant_idx")
   @@index([administratorEmail], map: "institution_invitations_email_idx")
   @@map("institution_invitations")
+}
+
+model InstitutionInvitationAction {
+  actorId String @map("actor_id") @db.Uuid
+  requestKey String @map("request_key")
+  invitationId String @map("invitation_id") @db.Uuid
+  action String
+  result Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  invitation InstitutionInvitation @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  @@id([actorId, requestKey])
+  @@map("institution_invitation_actions")
 }

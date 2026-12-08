@@ -101,3 +101,9 @@ export function parseInstitutionEdit(value: unknown) {
   if (name.length > 200 || [...name].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) fail("name");
   return { name };
 }
+
+export function parseInvitationAction(action: unknown, body?: unknown): "reissue" | "revoke" {
+  if (action !== "reissue" && action !== "revoke") fail("action");
+  if (body !== undefined) record(body, []);
+  return action;
+}
