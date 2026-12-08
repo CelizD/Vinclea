@@ -28,6 +28,8 @@ model User {
   platformCatalogReader PlatformCatalogReader?
   platformInstitutionEditor PlatformInstitutionEditor?
   platformInstitutionEdits PlatformInstitutionEdit[]
+  platformStatusManager PlatformStatusManager?
+  platformStatusChanges PlatformStatusChange[]
   @@map("users")
 }
 model Tenant {
@@ -43,6 +45,7 @@ model Tenant {
   academicSubjects AcademicSubject[]
   academicTeachers AcademicTeacher[]
   platformEdits PlatformInstitutionEdit[]
+  platformStatusChanges PlatformStatusChange[]
   @@map("tenants")
 }
 model Membership {
@@ -334,4 +337,24 @@ model PlatformInstitutionEdit {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@id([actorUserId, idempotencyKey])
   @@map("platform_institution_edits")
+}
+
+model PlatformStatusManager {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_status_managers")
+}
+
+model PlatformStatusChange {
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  tenantId String @map("tenant_id") @db.Uuid
+  requestedStatus IdentityStatus @map("requested_status")
+  previousStatus IdentityStatus @map("previous_status")
+  result Json
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@id([actorUserId, idempotencyKey])
+  @@map("platform_status_changes")
 }

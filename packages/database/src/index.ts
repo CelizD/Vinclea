@@ -75,3 +75,8 @@ export async function editPlatformInstitution(client: PrismaClient, digest: stri
   const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.edit_platform_institution(${digest}, ${id}::uuid, ${name}, ${requestKey}) AS result`;
   return rows[0]?.result;
 }
+
+export async function changePlatformInstitutionStatus(client: PrismaClient, digest: string, id: string, status: "ACTIVE" | "SUSPENDED", requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.change_platform_institution_status(${digest}, ${id}::uuid, ${status}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}

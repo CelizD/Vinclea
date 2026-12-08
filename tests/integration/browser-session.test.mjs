@@ -275,6 +275,53 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       await fixtureAdmin.$executeRaw`UPDATE public.tenants SET name = 'Session CI A' WHERE id = ${fixture(2)}::uuid`;
     }
     assert.equal((await edit(fixture(2), { name: "Renamed" }, "edit-1")).status, 403);
+    const statusChange = (id, status, key, session = elevatedCookie, origin = trustedOrigin) =>
+      fetch(base + "/api/v1/platform/tenants/" + id + "/status", {
+        method: "PATCH", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify({ status }),
+      });
+    assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1")).status, 403);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.platform_status_managers (user_id) VALUES (${fixture(1)}::uuid)`;
+    try {
+      assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1", ordinaryCookie)).status, 401);
+      assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1", elevatedCookie, "https://evil.invalid")).status, 403);
+      assert.equal((await statusChange(fixture(2), "INVITED", "invalid-1")).status, 422);
+      assert.equal((await statusChange(fixture(999), "SUSPENDED", "missing-1")).status, 404);
+      const suspensions = await Promise.all([
+        statusChange(fixture(2), "SUSPENDED", "suspend-1"),
+        statusChange(fixture(2), "SUSPENDED", "suspend-1"),
+      ]);
+      for (const response of suspensions) {
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).status, "SUSPENDED");
+      }
+      assert.equal((await readCampus(2, 4, elevatedCookie)).status, 404);
+      assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-2")).status, 409);
+      assert.equal((await statusChange(fixture(2), "ACTIVE", "suspend-1")).status, 409);
+      assert.equal((await statusChange(fixture(3), "SUSPENDED", "suspend-1")).status, 409);
+      const reactivated = await statusChange(fixture(2), "ACTIVE", "reactivate-1");
+      assert.equal(reactivated.status, 200);
+      assert.equal((await reactivated.json()).status, "ACTIVE");
+      assert.equal((await readCampus(2, 4, elevatedCookie)).status, 200);
+      const replay = await statusChange(fixture(2), "SUSPENDED", "suspend-1");
+      assert.equal(replay.status, 200);
+      assert.equal((await replay.json()).status, "SUSPENDED");
+      assert.equal((await readCampus(2, 4, elevatedCookie)).status, 200);
+      await fixtureAdmin.$executeRaw`UPDATE public.tenants SET status = 'INVITED' WHERE id = ${fixture(3)}::uuid`;
+      assert.equal((await statusChange(fixture(3), "ACTIVE", "activate-invited")).status, 409);
+      const audit = await fixtureAdmin.$queryRaw`
+        SELECT previous_status::text, requested_status::text FROM public.platform_status_changes
+        WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY occurred_at
+      `;
+      assert.deepEqual(audit, [
+        { previous_status: "ACTIVE", requested_status: "SUSPENDED" },
+        { previous_status: "SUSPENDED", requested_status: "ACTIVE" },
+      ]);
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_status_managers WHERE user_id = ${fixture(1)}::uuid`;
+      await fixtureAdmin.$executeRaw`UPDATE public.tenants SET status = 'ACTIVE' WHERE id IN (${fixture(2)}::uuid, ${fixture(3)}::uuid)`;
+    }
+    assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1")).status, 403);
     const plans = await platform("plans", elevatedCookie);
     assert.equal(plans.status, 200);
     assert.deepEqual(await plans.json(), { items: [], nextCursor: null });
