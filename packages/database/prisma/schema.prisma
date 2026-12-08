@@ -26,6 +26,8 @@ model User {
   sessions BrowserSession[]
   sessionAudits BrowserSessionAudit[]
   platformCatalogReader PlatformCatalogReader?
+  platformInstitutionEditor PlatformInstitutionEditor?
+  platformInstitutionEdits PlatformInstitutionEdit[]
   @@map("users")
 }
 model Tenant {
@@ -40,6 +42,7 @@ model Tenant {
   academicPeriods AcademicPeriod[]
   academicSubjects AcademicSubject[]
   academicTeachers AcademicTeacher[]
+  platformEdits PlatformInstitutionEdit[]
   @@map("tenants")
 }
 model Membership {
@@ -311,4 +314,24 @@ model PlatformCatalogReader {
   userId String @id @map("user_id") @db.Uuid
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   @@map("platform_catalog_readers")
+}
+
+model PlatformInstitutionEditor {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_institution_editors")
+}
+
+model PlatformInstitutionEdit {
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  tenantId String @map("tenant_id") @db.Uuid
+  requestedName String @map("requested_name")
+  previousName String @map("previous_name")
+  result Json
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@id([actorUserId, idempotencyKey])
+  @@map("platform_institution_edits")
 }

@@ -93,3 +93,11 @@ export function parseNewPlanVersion(value: unknown) {
   });
   return { key, name, entitlements };
 }
+
+/** An institution's slug, timezone and lifecycle are not editable here. */
+export function parseInstitutionEdit(value: unknown) {
+  const input = record(value, ["name"]);
+  const name = nonblank(input.name, "name").trim();
+  if (name.length > 200 || [...name].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) fail("name");
+  return { name };
+}

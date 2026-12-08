@@ -1,8 +1,8 @@
 import {
-  Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
-  Param, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
+  Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
+  Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
@@ -14,7 +14,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseInstitutionId, parsePage, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -68,6 +68,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       findAuthorizedCampus(runtimeClient, userId, tenantId, campusId),
     readPlatform: (secret: string, catalog: "tenants" | "plans", cursor: string | null, limit: number) =>
       readPlatformCatalog(authClient, sessionDigest(secret), catalog, cursor, limit),
+    editInstitution: (secret: string, id: string, name: string, requestKey: string) =>
+      editPlatformInstitution(authClient, sessionDigest(secret), id, name, requestKey),
     async onModuleDestroy() {
       await Promise.all([authClient.$disconnect(), runtimeClient.$disconnect()]);
     },
@@ -197,6 +199,40 @@ export class PlatformCatalogController {
   @Header("Cache-Control", "private, no-store")
   tenants(@Headers("cookie") cookie: string | undefined, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
     return this.list("tenants", cookie, cursor, limit);
+  }
+
+  @Patch("tenants/:id")
+  @Header("Cache-Control", "private, no-store")
+  async edit(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Headers("idempotency-key") requestKey: unknown,
+    @Param("id") id: unknown,
+    @Body() body: unknown,
+  ) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    let target: string, key: string, name: string;
+    try {
+      target = parseInstitutionId(id);
+      key = parseIdempotencyKey(requestKey);
+      name = parseInstitutionEdit(body).name;
+    } catch (error) {
+      if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
+      throw error;
+    }
+    const result = await this.auth.editInstitution(secret, target, name, key)
+      .catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": throw new ForbiddenException();
+      case "missing": throw new NotFoundException();
+      case "conflict": throw new ConflictException();
+      case "invalid": throw new UnprocessableEntityException();
+      case "ok": return result.institution;
+      default: throw new ServiceUnavailableException();
+    }
   }
 
   @Get("plans")

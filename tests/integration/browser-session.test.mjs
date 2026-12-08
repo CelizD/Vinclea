@@ -239,6 +239,42 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     });
     assert.equal((await platform("tenants?cursor=invalid", elevatedCookie)).status, 422);
     assert.equal((await platform("plans?limit=101", elevatedCookie)).status, 422);
+    const edit = (id, body, key, session = elevatedCookie, origin = trustedOrigin) =>
+      fetch(base + "/api/v1/platform/tenants/" + id, {
+        method: "PATCH", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(body),
+      });
+    assert.equal((await edit(fixture(2), { name: "Renamed" }, "edit-1")).status, 403);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.platform_institution_editors (user_id) VALUES (${fixture(1)}::uuid)`;
+    try {
+      assert.equal((await edit(fixture(2), { name: "Renamed" }, "edit-1", ordinaryCookie)).status, 401);
+      assert.equal((await edit(fixture(2), { name: "Renamed" }, "edit-1", elevatedCookie, "https://evil.invalid")).status, 403);
+      assert.equal((await edit(fixture(2), { name: "Renamed", timezone: "UTC" }, "edit-1")).status, 422);
+      assert.equal((await edit(fixture(999), { name: "Renamed" }, "edit-missing")).status, 404);
+      const edits = await Promise.all([
+        edit(fixture(2), { name: "Renamed" }, "edit-1"),
+        edit(fixture(2), { name: "Renamed" }, "edit-1"),
+      ]);
+      for (const response of edits) {
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).name, "Renamed");
+      }
+      assert.equal((await edit(fixture(2), { name: "Other" }, "edit-1")).status, 409);
+      assert.equal((await edit(fixture(3), { name: "Renamed" }, "edit-1")).status, 409);
+      const audit = await fixtureAdmin.$queryRaw`
+        SELECT previous_name, requested_name FROM public.platform_institution_edits WHERE actor_user_id = ${fixture(1)}::uuid
+      `;
+      assert.deepEqual(audit, [{ previous_name: "Session CI A", requested_name: "Renamed" }]);
+      assert.equal((await edit(fixture(2), { name: "Second edit" }, "edit-2")).status, 200);
+      const replay = await edit(fixture(2), { name: "Renamed" }, "edit-1");
+      assert.equal((await replay.json()).name, "Renamed");
+      const persisted = await fixtureAdmin.$queryRaw`SELECT name FROM public.tenants WHERE id = ${fixture(2)}::uuid`;
+      assert.deepEqual(persisted, [{ name: "Second edit" }]);
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_institution_editors WHERE user_id = ${fixture(1)}::uuid`;
+      await fixtureAdmin.$executeRaw`UPDATE public.tenants SET name = 'Session CI A' WHERE id = ${fixture(2)}::uuid`;
+    }
+    assert.equal((await edit(fixture(2), { name: "Renamed" }, "edit-1")).status, 403);
     const plans = await platform("plans", elevatedCookie);
     assert.equal(plans.status, 200);
     assert.deepEqual(await plans.json(), { items: [], nextCursor: null });
