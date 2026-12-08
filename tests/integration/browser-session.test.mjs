@@ -30,6 +30,9 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   let authorization;
   let exchanges = 0;
   let amr;
+  let subject = "ci-subject";
+  let email;
+  let emailVerified;
   const runtime = auth.createAuthRuntime({
     VINCLEA_AUTH_ENABLED: "true",
     VINCLEA_BROWSER_ORIGIN: trustedOrigin,
@@ -68,7 +71,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal(verifier, authorization.searchParams.get("code_challenge"));
         const nonce = form.get("code") === "wrong-nonce" ? "different" : authorization.searchParams.get("nonce");
         const unsigned = encoded({ alg: "RS256", kid: jwk.kid }) + "." + encoded({
-          iss: issuer, aud: browserClientId, sub: "ci-subject", iat: now, exp: now + 120, nonce, amr,
+          iss: issuer, aud: browserClientId, sub: subject, iat: now, exp: now + 120, nonce, amr, email, email_verified: emailVerified,
         });
         const signedInput = form.get("code") === "tampered-id-token" ? unsigned + "." : unsigned;
         const signature = sign("sha256", Buffer.from(signedInput), privateKey).toString("base64url");
@@ -79,7 +82,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       case "/introspect":
         return Response.json({
           active: new URLSearchParams(init.body).get("token") === "fixture-access",
-          iss: issuer, aud: "vinclea-ci", sub: "ci-subject", exp: now + 120, amr: ["pwd", "otp"],
+          iss: issuer, aud: "vinclea-ci", sub: subject, exp: now + 120, amr: ["pwd", "otp"],
         });
       default:
         return new Response(null, { status: 404 });
@@ -335,4 +338,55 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY action
   `;
   assert.deepEqual(events, [{ action: "issued" }, { action: "issued" }, { action: "issued" }, { action: "revoked" }]);
+  const registration = { slug: "onboarding-ci", name: "New school", timezone: "UTC", administratorEmail: "new-admin@example.invalid" };
+  const register = (body, key, session = elevatedCookie, origin = trustedOrigin) =>
+    fetch(base + "/api/v1/platform/tenants", { method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body) });
+  const accept = (id, session, origin = trustedOrigin) => post("/api/v1/invitations/" + id + "/accept", { cookie: session, origin });
+  assert.equal((await register(registration, "onboard")).status, 403);
+  await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
+  assert.equal((await register(registration, "onboard", elevatedCookie, "https://evil.invalid")).status, 403);
+  assert.equal((await register({...registration, status:"ACTIVE"}, "onboard")).status, 422);
+  const registrations = await Promise.all([register(registration,"onboard"), register(registration,"onboard")]);
+  for (const response of registrations) assert.equal(response.status, 201);
+  const [created, replay] = await Promise.all(registrations.map(r => r.json()));
+  assert.deepEqual(created, replay);
+  assert.equal(created.institution.status, "INVITED");
+  assert.equal((await register({...registration, name:"Other"}, "onboard")).status, 409);
+  assert.equal((await register(registration, "new-key")).status, 409);
+  assert.equal((await accept(created.invitationId, elevatedCookie)).status, 403);
+  await fixtureAdmin.$executeRaw`DELETE FROM public.platform_onboarding_managers WHERE user_id=${fixture(1)}::uuid`;
+  assert.equal((await register(registration, "onboard")).status, 403);
+  subject = "new-invited-ci";
+  email = registration.administratorEmail;
+  emailVerified = false;
+  assert.equal((await callback("valid-code", await start())).status, 401);
+  emailVerified = true;
+  amr = ["pwd"];
+  assert.equal((await callback("valid-code", await start())).status, 401);
+  amr = ["pwd","otp"];
+  email = "uninvited@example.invalid";
+  assert.equal((await callback("valid-code", await start())).status, 401);
+  email = "session-ci@example.invalid";
+  assert.equal((await callback("valid-code", await start())).status, 401);
+  email = registration.administratorEmail;
+  const enrolled = await callback("valid-code", await start());
+  assert.equal(enrolled.status, 303);
+  const invitedCookie = enrolled.headers.getSetCookie().find(v => v.startsWith("__Host-vinclea_session=")).split(";")[0];
+  assert.equal((await accept(created.invitationId, invitedCookie, "https://evil.invalid")).status, 403);
+  assert.equal((await accept(fixture(999), invitedCookie)).status, 404);
+  assert.equal((await readCampus(2,4,invitedCookie)).status,404);
+  const before = await fixtureAdmin.$queryRaw`SELECT status::text FROM public.tenants WHERE id=${created.institution.id}::uuid`;
+  assert.deepEqual(before,[{status:"INVITED"}]);
+  const accepted = await Promise.all([accept(created.invitationId, invitedCookie), accept(created.invitationId, invitedCookie)]);
+  assert.deepEqual(accepted.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await accepted.find(r=>r.status===200).json()).status,"ACTIVE");
+  const audit = await fixtureAdmin.$queryRaw`
+    SELECT i.accepted_at IS NOT NULL AS accepted, m.status::text, r.key, r.requires_mfa AS mfa
+    FROM public.institution_invitations i JOIN public.memberships m ON m.tenant_id=i.tenant_id AND m.user_id=i.accepted_by
+    JOIN public.membership_roles mr ON mr.tenant_id=m.tenant_id AND mr.membership_id=m.id
+    JOIN public.roles r ON r.tenant_id=mr.tenant_id AND r.id=mr.role_id
+    WHERE i.id=${created.invitationId}::uuid
+  `;
+  assert.deepEqual(audit,[{accepted:true,status:"ACTIVE",key:"institution-admin",mfa:true}]);
+  assert.equal((await readCampus(2,4,invitedCookie)).status,404);
 });

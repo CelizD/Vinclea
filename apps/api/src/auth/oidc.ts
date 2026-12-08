@@ -43,7 +43,7 @@ export function createBrowserOidc(
       const secret = newSessionSecret();
       const target = buildAuthorizationUrl(config, {
         redirect_uri: redirect.href,
-        scope: "openid",
+        scope: "openid email",
         prompt: "login",
         state,
         nonce,
@@ -73,7 +73,10 @@ export function createBrowserOidc(
       const methods: unknown = claims.amr;
       const mfaVerified = Array.isArray(methods) && methods.every((method) => typeof method === "string")
         && methods.includes("pwd") && methods.includes("otp");
-      return { token: tokens.access_token, subject: claims.sub, mfaVerified };
+      const verifiedEmail = claims.email_verified === true && typeof claims.email === "string"
+        && claims.email.length <= 254 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(claims.email)
+        ? claims.email.toLowerCase() : null;
+      return { token: tokens.access_token, subject: claims.sub, mfaVerified, verifiedEmail };
     },
   };
 }

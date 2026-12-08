@@ -38,13 +38,37 @@ paths:
               $ref: "#/components/schemas/OnboardingRequest"
       responses:
         "201":
-          description: Institution created using the requested slug.
+          description: Institution INVITED and its invitation identifier; a retry returns the original result.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Institution"
+                type: object
+                required: [institution, invitationId]
+                properties:
+                  institution: { $ref: "#/components/schemas/Institution" }
+                  invitationId: { type: string, format: uuid }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /invitations/{id}/accept:
+    post:
+      operationId: acceptInstitutionInvitation
+      summary: Accept an unexpired invitation with a verified matching email and MFA session.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Institution activated with initial administrator membership.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Institution" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }
   /platform/tenants/{id}:
