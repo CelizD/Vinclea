@@ -62,7 +62,7 @@ export function parseOnboarding(value: unknown) {
     fail("timezone");
   }
   const administratorEmail = nonblank(input.administratorEmail, "administratorEmail").trim().toLowerCase();
-  if (administratorEmail.length > 254 || !/^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(administratorEmail)) fail("administratorEmail");
+  if (administratorEmail.length > 254 || [...administratorEmail].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail)) fail("administratorEmail");
   return { slug, name, timezone, administratorEmail };
 }
 

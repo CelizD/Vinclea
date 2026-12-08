@@ -74,7 +74,7 @@ export function createBrowserOidc(
       const mfaVerified = Array.isArray(methods) && methods.every((method) => typeof method === "string")
         && methods.includes("pwd") && methods.includes("otp");
       const verifiedEmail = claims.email_verified === true && typeof claims.email === "string"
-        && claims.email.length <= 254 && /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(claims.email)
+        && claims.email.length <= 254 && ![...claims.email].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claims.email)
         ? claims.email.toLowerCase() : null;
       return { token: tokens.access_token, subject: claims.sub, mfaVerified, verifiedEmail };
     },
