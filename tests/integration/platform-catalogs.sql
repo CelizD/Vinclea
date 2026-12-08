@@ -35,4 +35,15 @@ BEGIN
     RAISE EXCEPTION 'Institution runtime has platform catalog privileges';
   END IF;
 END $$;
+  RESET ROLE;
+  SET LOCAL ROLE vinclea_auth;
+  DO $
+  BEGIN
+    IF has_table_privilege(current_user, 'public.platform_catalog_readers', 'INSERT')
+      OR has_table_privilege(current_user, 'public.plan_versions', 'SELECT')
+    THEN RAISE EXCEPTION 'Auth role has direct platform privileges'; END IF;
+    IF public.read_platform_catalog(repeat('a', 64), 'plans', NULL, 25) IS NOT NULL THEN
+      RAISE EXCEPTION 'Invalid session received platform data';
+    END IF;
+  END $;
 ROLLBACK;

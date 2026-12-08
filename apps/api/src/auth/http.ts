@@ -1,12 +1,12 @@
 import {
   Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
-  Param, Post, Req, Res, ServiceUnavailableException, UnauthorizedException,
+  Param, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
-import { SESSION_COOKIE, clearSessionCookie } from "./session-policy";
+import { SESSION_COOKIE, clearSessionCookie, sessionDigest } from "./session-policy";
 import { createSessionService } from "./session-service";
 
 type HeaderWriter = { setHeader(name: string, value: string): void };
@@ -14,6 +14,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
+import { parseInstitutionId, parsePage, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -65,6 +66,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
           : Promise.resolve(null), request),
     findCampus: (userId: string, tenantId: string, campusId: string) =>
       findAuthorizedCampus(runtimeClient, userId, tenantId, campusId),
+    readPlatform: (secret: string, catalog: "tenants" | "plans", cursor: string | null, limit: number) =>
+      readPlatformCatalog(authClient, sessionDigest(secret), catalog, cursor, limit),
     async onModuleDestroy() {
       await Promise.all([authClient.$disconnect(), runtimeClient.$disconnect()]);
     },
@@ -169,10 +172,44 @@ export class CampusController {
   }
 }
 
+@Controller("api/v1/platform")
+export class PlatformCatalogController {
+  constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+
+  private async list(catalog: "tenants" | "plans", cookie: string | undefined, cursor: unknown, limit: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let page: ReturnType<typeof parsePage>;
+    try {
+      page = parsePage(cursor, limit);
+      if (page.cursor !== undefined) parseInstitutionId(page.cursor);
+    } catch (error) {
+      if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
+      throw error;
+    }
+    const result = await this.auth.readPlatform(secret, catalog, page.cursor ?? null, page.limit)
+      .catch(() => { throw new ServiceUnavailableException(); });
+    if (!result) throw new ForbiddenException();
+    return result;
+  }
+
+  @Get("tenants")
+  @Header("Cache-Control", "private, no-store")
+  tenants(@Headers("cookie") cookie: string | undefined, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
+    return this.list("tenants", cookie, cursor, limit);
+  }
+
+  @Get("plans")
+  @Header("Cache-Control", "private, no-store")
+  plans(@Headers("cookie") cookie: string | undefined, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
+    return this.list("plans", cookie, cursor, limit);
+  }
+}
+
 export function authModuleOptions(runtime: ReturnType<typeof createAuthRuntime>) {
   if (!runtime) return { controllers: [], providers: [] };
   return {
-    controllers: [BrowserSessionsController, CampusController],
+    controllers: [BrowserSessionsController, CampusController, PlatformCatalogController],
     providers: [{ provide: AUTH, useValue: runtime }],
   };
 }

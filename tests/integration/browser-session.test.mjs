@@ -213,6 +213,40 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await readCampus(2, 4, ordinaryCookie)).status, 401);
   assert.equal((await readCampus(2, 4, elevatedCookie)).status, 200);
 
+  const platform = (path, session) => fetch(base + "/api/v1/platform/" + path, {
+    headers: session ? { cookie: session } : {},
+  });
+  assert.equal((await platform("tenants")).status, 401);
+  assert.equal((await platform("tenants", elevatedCookie)).status, 403);
+  assert.equal((await platform("plans", elevatedCookie)).status, 403);
+  await fixtureAdmin.$executeRaw`
+    INSERT INTO public.platform_catalog_readers (user_id) VALUES (${fixture(1)}::uuid)
+  `;
+  try {
+    assert.equal((await platform("tenants", ordinaryCookie)).status, 401);
+    const first = await platform("tenants?limit=1", elevatedCookie);
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("cache-control"), /no-store/);
+    const page = await first.json();
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].id, fixture(2));
+    assert.equal(page.nextCursor, fixture(2));
+    const second = await platform("tenants?limit=1&cursor=" + page.nextCursor, elevatedCookie);
+    assert.equal(second.status, 200);
+    assert.deepEqual(await second.json(), {
+      items: [{ id: fixture(3), slug: "session-ci-b", name: "Session CI B", timezone: "UTC", status: "ACTIVE" }],
+      nextCursor: null,
+    });
+    assert.equal((await platform("tenants?cursor=invalid", elevatedCookie)).status, 422);
+    assert.equal((await platform("plans?limit=101", elevatedCookie)).status, 422);
+    const plans = await platform("plans", elevatedCookie);
+    assert.equal(plans.status, 200);
+    assert.deepEqual(await plans.json(), { items: [], nextCursor: null });
+  } finally {
+    await fixtureAdmin.$executeRaw`DELETE FROM public.platform_catalog_readers WHERE user_id = ${fixture(1)}::uuid`;
+  }
+  assert.equal((await platform("tenants", elevatedCookie)).status, 403);
+
   const events = await fixtureAdmin.$queryRaw`
     SELECT action FROM public.browser_session_audit
     WHERE actor_user_id = ${fixture(1)}::uuid ORDER BY action
