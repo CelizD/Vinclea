@@ -46,4 +46,38 @@ END $$;
       RAISE EXCEPTION 'Invalid session received platform data';
     END IF;
   END $platform_test$;
+RESET ROLE;
+INSERT INTO public.users (id, email_normalized, status)
+VALUES ('00000000-0000-4000-8000-000000000033', 'platform-test@example.invalid', 'ACTIVE');
+INSERT INTO public.platform_catalog_readers (user_id)
+VALUES ('00000000-0000-4000-8000-000000000033');
+INSERT INTO public.browser_sessions (digest, user_id, expires_at, mfa_verified)
+VALUES
+  (repeat('b', 64), '00000000-0000-4000-8000-000000000033', now() + interval '1 hour', true),
+  (repeat('c', 64), '00000000-0000-4000-8000-000000000033', now() + interval '1 hour', false);
+SET LOCAL ROLE vinclea_auth;
+DO $platform_positive$
+DECLARE page jsonb;
+BEGIN
+  IF public.read_platform_catalog(repeat('c', 64), 'plans', NULL, 1) IS NOT NULL THEN
+    RAISE EXCEPTION 'Session without MFA received platform data';
+  END IF;
+  page := public.read_platform_catalog(repeat('b', 64), 'plans', NULL, 1);
+  IF page IS NULL OR page #>> '{items,0,version}' IS DISTINCT FROM '1'
+    OR page #>> '{items,0,entitlements,0,limit}' IS DISTINCT FROM '1'
+    OR page->>'nextCursor' IS DISTINCT FROM '00000000-0000-4000-8000-000000000031'
+  THEN RAISE EXCEPTION 'Plan page did not match fixture: %', page; END IF;
+  page := public.read_platform_catalog(repeat('b', 64), 'plans', '00000000-0000-4000-8000-000000000031', 1);
+  IF page IS NULL OR page #>> '{items,0,version}' IS DISTINCT FROM '2'
+    OR page #> '{items,0,entitlements,0,limit}' IS DISTINCT FROM 'null'::jsonb
+    OR page->>'nextCursor' IS NOT NULL
+  THEN RAISE EXCEPTION 'Unlimited entitlement or last page incorrect: %', page; END IF;
+END $platform_positive$;
+UPDATE public.browser_sessions SET revoked_at = now() WHERE digest = repeat('b', 64);
+DO $platform_revocation$
+BEGIN
+  IF public.read_platform_catalog(repeat('b', 64), 'plans', NULL, 1) IS NOT NULL THEN
+    RAISE EXCEPTION 'Revoked session received platform data';
+  END IF;
+END $platform_revocation$;
 ROLLBACK;
