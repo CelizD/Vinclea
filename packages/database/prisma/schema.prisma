@@ -35,6 +35,7 @@ model User {
   platformStatusChanges PlatformStatusChange[]
   platformPlanManager PlatformPlanManager?
   platformPlanCreations PlatformPlanCreation[]
+  platformDenials PlatformDenial[]
   @@map("users")
 }
 model Tenant {
@@ -410,4 +411,16 @@ model PlatformPlanCreation {
   planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
   @@id([actorUserId, idempotencyKey])
   @@map("platform_plan_creations")
+}
+
+model PlatformDenial {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String @map("actor_user_id") @db.Uuid
+  operation String
+  targetId String? @map("target_id") @db.Uuid
+  reason String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  @@index([actorUserId, occurredAt])
+  @@map("platform_denials")
 }

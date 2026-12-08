@@ -222,6 +222,11 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await platform("tenants")).status, 401);
   assert.equal((await platform("tenants", elevatedCookie)).status, 403);
   assert.equal((await platform("plans", elevatedCookie)).status, 403);
+  // The authenticated 403s are audited once (deduplicated); the unauthenticated 401 is not.
+  assert.deepEqual(
+    await fixtureAdmin.$queryRaw`SELECT operation, reason, target_id FROM public.platform_denials WHERE actor_user_id = ${fixture(1)}::uuid`,
+    [{ operation: "catalog.read", reason: "permission", target_id: null }],
+  );
   await fixtureAdmin.$executeRaw`
     INSERT INTO public.platform_catalog_readers (user_id) VALUES (${fixture(1)}::uuid)
   `;
@@ -288,6 +293,10 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     try {
       assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1", ordinaryCookie)).status, 401);
       assert.equal((await statusChange(fixture(2), "SUSPENDED", "suspend-1", elevatedCookie, "https://evil.invalid")).status, 403);
+      assert.deepEqual(
+        await fixtureAdmin.$queryRaw`SELECT operation, reason FROM public.platform_denials WHERE actor_user_id = ${fixture(1)}::uuid AND operation = 'institution.status' ORDER BY reason`,
+        [{ operation: "institution.status", reason: "origin" }, { operation: "institution.status", reason: "permission" }],
+      );
       assert.equal((await statusChange(fixture(2), "INVITED", "invalid-1")).status, 422);
       assert.equal((await statusChange(fixture(999), "SUSPENDED", "missing-1")).status, 404);
       const suspensions = await Promise.all([

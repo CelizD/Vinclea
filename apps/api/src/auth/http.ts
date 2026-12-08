@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -85,6 +85,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       changePlatformInstitutionStatus(authClient, sessionDigest(secret), id, status, requestKey),
     createPlanVersion: (secret: string, plan: ReturnType<typeof parseNewPlanVersion>, requestKey: string) =>
       createPlatformPlanVersion(authClient, sessionDigest(secret), plan, requestKey),
+    recordDenial: (secret: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") =>
+      recordPlatformDenial(authClient, sessionDigest(secret), operation, target, reason),
     async onModuleDestroy() {
       await Promise.all([authClient.$disconnect(), runtimeClient.$disconnect()]);
     },
@@ -196,6 +198,12 @@ export class CampusController {
 export class PlatformCatalogController {
   constructor(@Inject(AUTH) private readonly auth: Runtime) {}
 
+  /** Audits a denial by an authenticated actor (best effort) and always answers 403. */
+  private async deny(secret: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin"): Promise<never> {
+    await this.auth.recordDenial(secret, operation, target, reason).catch(() => undefined);
+    throw new ForbiddenException();
+  }
+
   private async list(catalog: "tenants" | "plans", cookie: string | undefined, cursor: unknown, limit: unknown) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
@@ -209,7 +217,7 @@ export class PlatformCatalogController {
     }
     const result = await this.auth.readPlatform(secret, catalog, page.cursor ?? null, page.limit)
       .catch(() => { throw new ServiceUnavailableException(); });
-    if (!result) throw new ForbiddenException();
+    if (!result) return this.deny(secret, "catalog.read", null, "permission");
     return result;
   }
 
@@ -230,13 +238,13 @@ export class PlatformCatalogController {
   ) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
-    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "institution.onboard", null, "origin");
     let input: ReturnType<typeof parseOnboarding>, key: string;
     try { input = parseOnboarding(body); key = parseIdempotencyKey(requestKey); }
     catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
     const result = await this.auth.onboard(secret, input, key).catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "forbidden": throw new ForbiddenException();
+      case "forbidden": return this.deny(secret, "institution.onboard", null, "permission");
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
       case "ok": return { institution: result.institution, invitationId: result.invitationId };
@@ -256,7 +264,7 @@ export class PlatformCatalogController {
   ) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
-    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "institution.edit", null, "origin");
     let target: string, key: string, name: string;
     try {
       target = parseInstitutionId(id);
@@ -269,7 +277,7 @@ export class PlatformCatalogController {
     const result = await this.auth.editInstitution(secret, target, name, key)
       .catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "forbidden": throw new ForbiddenException();
+      case "forbidden": return this.deny(secret, "institution.edit", target, "permission");
       case "missing": throw new NotFoundException();
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
@@ -290,7 +298,7 @@ export class PlatformCatalogController {
   ) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
-    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "institution.status", null, "origin");
     let target: string, key: string, status: "ACTIVE" | "SUSPENDED";
     try {
       target = parseInstitutionId(id);
@@ -305,7 +313,7 @@ export class PlatformCatalogController {
     const result = await this.auth.changeInstitutionStatus(secret, target, status, key)
       .catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "forbidden": throw new ForbiddenException();
+      case "forbidden": return this.deny(secret, "institution.status", target, "permission");
       case "missing": throw new NotFoundException();
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
@@ -326,13 +334,13 @@ export class PlatformCatalogController {
   ) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
-    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "plan.publish", null, "origin");
     let plan: ReturnType<typeof parseNewPlanVersion>, key: string;
     try { plan = parseNewPlanVersion(body); key = parseIdempotencyKey(requestKey); }
     catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
     const result = await this.auth.createPlanVersion(secret, plan, key).catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "forbidden": throw new ForbiddenException();
+      case "forbidden": return this.deny(secret, "plan.publish", null, "permission");
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
       case "ok": return result.plan;

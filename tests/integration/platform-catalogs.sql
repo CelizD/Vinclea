@@ -246,4 +246,68 @@ BEGIN
     RAISE EXCEPTION 'Revoked session replayed plan publication'; END IF;
 END $plan_revoked$;
 RESET ROLE;
+-- Denial audit (F03): only authenticated actors are recorded, with closed vocabularies.
+SET LOCAL ROLE vinclea_runtime;
+DO $denial_runtime$
+BEGIN
+  IF has_function_privilege(current_user,'public.record_platform_denial(text,text,uuid,text)','EXECUTE')
+    OR has_table_privilege(current_user,'public.platform_denials','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can access the denial audit'; END IF;
+END $denial_runtime$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $denial_auth$
+BEGIN
+  IF has_table_privilege(current_user,'public.platform_denials','SELECT')
+    OR has_table_privilege(current_user,'public.platform_denials','INSERT')
+    OR has_table_privilege(current_user,'public.platform_denials','DELETE')
+    OR has_table_privilege(current_user,'public.platform_denials','UPDATE') THEN
+    RAISE EXCEPTION 'Auth role has direct denial table access'; END IF;
+  -- Unknown session: nothing recorded. Invalid vocabulary: nothing recorded.
+  IF public.record_platform_denial(repeat('a',64),'plan.publish',NULL,'permission')
+    OR public.record_platform_denial(repeat('e',64),'plan.delete',NULL,'permission')
+    OR public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'mfa_required')
+    OR public.record_platform_denial(repeat('e',64),'plan.publish',NULL,E'x\ny')
+    OR public.record_platform_denial(NULL,'plan.publish',NULL,'permission') THEN
+    RAISE EXCEPTION 'Unauthenticated or invalid denial was recorded'; END IF;
+  -- Authenticated actor without the grant: recorded once, repeats within a minute collapse.
+  IF NOT public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'permission')
+    OR public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'permission') THEN
+    RAISE EXCEPTION 'Denial not recorded once'; END IF;
+  -- A different target, operation or reason is a separate event.
+  IF NOT public.record_platform_denial(repeat('e',64),'institution.edit','00000000-0000-4000-8000-000000000031','permission')
+    OR NOT public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'origin')
+    OR NOT public.record_platform_denial(repeat('c',64),'plan.publish',NULL,'permission') THEN
+    RAISE EXCEPTION 'Distinct denials not recorded'; END IF;
+END $denial_auth$;
+RESET ROLE;
+UPDATE public.browser_sessions SET revoked_at = now() WHERE digest = repeat('e',64);
+UPDATE public.platform_denials SET occurred_at = now() - interval '2 minutes'
+  WHERE operation = 'plan.publish' AND reason = 'permission' AND actor_user_id = '00000000-0000-4000-8000-000000000035';
+SET LOCAL ROLE vinclea_auth;
+DO $denial_revoked$
+BEGIN
+  -- Revoked session is treated as unauthenticated even after the dedupe window passes.
+  IF public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'permission') THEN
+    RAISE EXCEPTION 'Revoked session denial recorded'; END IF;
+END $denial_revoked$;
+RESET ROLE;
+UPDATE public.browser_sessions SET revoked_at = NULL WHERE digest = repeat('e',64);
+SET LOCAL ROLE vinclea_auth;
+DO $denial_window$
+BEGIN
+  -- Once the window passes, the same denial is recorded again.
+  IF NOT public.record_platform_denial(repeat('e',64),'plan.publish',NULL,'permission') THEN
+    RAISE EXCEPTION 'Denial after window not recorded'; END IF;
+END $denial_window$;
+RESET ROLE;
+DO $denial_rows$
+BEGIN
+  IF (SELECT count(*) FROM public.platform_denials) <> 5
+    OR (SELECT reason FROM public.platform_denials WHERE actor_user_id = '00000000-0000-4000-8000-000000000033') <> 'mfa_required'
+    OR NOT EXISTS (SELECT 1 FROM public.platform_denials WHERE operation = 'institution.edit'
+        AND target_id = '00000000-0000-4000-8000-000000000031' AND reason = 'permission')
+    OR NOT EXISTS (SELECT 1 FROM public.platform_denials WHERE reason = 'origin') THEN
+    RAISE EXCEPTION 'Denial rows do not match: %', (SELECT jsonb_agg(to_jsonb(d)) FROM public.platform_denials d); END IF;
+END $denial_rows$;
 ROLLBACK;

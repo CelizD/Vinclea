@@ -86,6 +86,14 @@ export async function createPlatformPlanVersion(client: PrismaClient, digest: st
   return rows[0]?.result;
 }
 
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish";
+
+/** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
+export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {
+  const rows = await client.$queryRaw<Array<{ recorded: boolean }>>`SELECT public.record_platform_denial(${digest}, ${operation}, ${target}::uuid, ${reason}) AS recorded`;
+  return rows[0]?.recorded === true;
+}
+
 export async function onboardInstitution(client: PrismaClient, digest: string, input: {slug: string; name: string; timezone: string; administratorEmail: string}, key: string) {
   const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue; invitationId?: string}}>>`SELECT public.onboard_institution(${digest}, ${input.slug}, ${input.name}, ${input.timezone}, ${input.administratorEmail}, ${key}) AS result`;
   return rows[0]?.result;
