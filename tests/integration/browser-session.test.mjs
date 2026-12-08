@@ -247,6 +247,43 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     });
     assert.equal((await platform("tenants?cursor=invalid", elevatedCookie)).status, 422);
     assert.equal((await platform("plans?limit=101", elevatedCookie)).status, 422);
+    const subscribe = (body, key, session = elevatedCookie, origin = trustedOrigin) =>
+      fetch(base + "/api/v1/platform/subscriptions", {
+        method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(body),
+      });
+    const planId = fixture(900);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${planId}::uuid, 'http-plan', 'HTTP', 1)`;
+    const assignment = { institutionId: fixture(3), planVersionId: planId, periodStart: "2027-01-01", periodEnd: "2027-02-01" };
+    assert.equal((await subscribe(assignment, "sub-1")).status, 403);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.platform_subscription_managers (user_id) VALUES (${fixture(1)}::uuid)`;
+    try {
+      assert.equal((await subscribe(assignment, "sub-1", ordinaryCookie)).status, 401);
+      assert.equal((await subscribe(assignment, "sub-1", elevatedCookie, "https://evil.invalid")).status, 403);
+      assert.equal((await subscribe({ ...assignment, status: "active" }, "sub-1")).status, 422);
+      assert.equal((await subscribe({ ...assignment, periodEnd: "2026-12-31" }, "sub-1")).status, 422);
+      assert.equal((await subscribe({ ...assignment, institutionId: fixture(999) }, "sub-missing")).status, 404);
+      const created = await subscribe(assignment, "sub-1");
+      assert.equal(created.status, 201);
+      assert.match(created.headers.get("cache-control"), /no-store/);
+      const subscription = await created.json();
+      assert.equal(subscription.status, "pending_activation");
+      assert.equal(subscription.institutionId, fixture(3));
+      const replay = await subscribe(assignment, "sub-1");
+      assert.equal(replay.status, 201);
+      assert.deepEqual(await replay.json(), subscription);
+      assert.equal((await subscribe({ ...assignment, periodEnd: "2027-03-01" }, "sub-1")).status, 409);
+      assert.equal((await subscribe(assignment, "sub-2")).status, 409);
+      const listed = await platform("subscriptions", elevatedCookie);
+      assert.equal(listed.status, 200);
+      assert.deepEqual((await listed.json()).items, [subscription]);
+      assert.equal((await platform("subscriptions", ordinaryCookie)).status, 401);
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_managers WHERE user_id = ${fixture(1)}::uuid`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.plan_versions WHERE id = ${planId}::uuid`;
+    }
     const edit = (id, body, key, session = elevatedCookie, origin = trustedOrigin) =>
       fetch(base + "/api/v1/platform/tenants/" + id, {
         method: "PATCH", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },

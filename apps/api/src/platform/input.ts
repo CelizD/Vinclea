@@ -80,6 +80,27 @@ export function parseStatusChange(value: unknown): { status: InstitutionStatus }
   return { status };
 }
 
+function isoDate(value: unknown, field: string): string {
+  const text = nonblank(value, field);
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text)) fail(field);
+  const parsed = new Date(text + "T00:00:00Z");
+  // Reject impossible calendar dates (2026-02-30) and years outside the database range.
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text
+      || text < "2000-01-01" || text > "2200-12-31") fail(field);
+  return text;
+}
+
+/** Manual assignment of a plan version; the initial status is chosen by the server, never the client. */
+export function parseNewSubscription(value: unknown) {
+  const input = record(value, ["institutionId", "planVersionId", "periodStart", "periodEnd"]);
+  const institutionId = parseInstitutionId(input.institutionId);
+  const planVersionId = parseInstitutionId(input.planVersionId);
+  const periodStart = isoDate(input.periodStart, "periodStart");
+  const periodEnd = isoDate(input.periodEnd, "periodEnd");
+  if (periodEnd <= periodStart) fail("periodEnd");
+  return { institutionId, planVersionId, periodStart, periodEnd };
+}
+
 export function parseNewPlanVersion(value: unknown) {
   const input = record(value, ["key", "name", "entitlements"]);
   const key = boundedText(input.key, "key", 100);

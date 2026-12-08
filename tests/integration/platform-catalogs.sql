@@ -310,4 +310,117 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM public.platform_denials WHERE reason = 'origin') THEN
     RAISE EXCEPTION 'Denial rows do not match: %', (SELECT jsonb_agg(to_jsonb(d)) FROM public.platform_denials d); END IF;
 END $denial_rows$;
+-- Manual plan assignment (F03): independent grant, MFA, one current subscription, idempotency.
+UPDATE public.browser_sessions SET revoked_at = NULL WHERE digest = repeat('b',64);
+INSERT INTO public.tenants (id, slug, name, status, timezone) VALUES
+  ('00000000-0000-4000-8000-000000000041', 'sub-a', 'Sub A', 'ACTIVE', 'UTC'),
+  ('00000000-0000-4000-8000-000000000042', 'sub-b', 'Sub B', 'INVITED', 'UTC');
+SET LOCAL ROLE vinclea_runtime;
+DO $sub_runtime$
+BEGIN
+  IF has_function_privilege(current_user,'public.create_platform_subscription(text,uuid,uuid,date,date,text)','EXECUTE')
+    OR has_function_privilege(current_user,'public.read_platform_subscriptions(text,uuid,integer)','EXECUTE')
+    OR has_table_privilege(current_user,'public.subscriptions','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can access subscriptions'; END IF;
+END $sub_runtime$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $sub_denied$
+BEGIN
+  IF has_table_privilege(current_user,'public.subscriptions','SELECT') OR has_table_privilege(current_user,'public.subscriptions','INSERT')
+    OR has_table_privilege(current_user,'public.subscriptions','UPDATE') OR has_table_privilege(current_user,'public.platform_subscription_managers','INSERT')
+    OR has_table_privilege(current_user,'public.platform_subscription_creations','DELETE') THEN
+    RAISE EXCEPTION 'Auth role has direct subscription privileges'; END IF;
+  -- A catalog reader, a non-MFA session, an outsider and an unknown session are all denied.
+  IF public.create_platform_subscription(repeat('b',64),'00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000031','2027-01-01','2027-02-01','s0')->>'outcome' <> 'forbidden'
+    OR public.create_platform_subscription(repeat('e',64),'00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000031','2027-01-01','2027-02-01','s0')->>'outcome' <> 'forbidden'
+    OR public.create_platform_subscription(repeat('a',64),'00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000031','2027-01-01','2027-02-01','s0')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Subscription created without grant'; END IF;
+END $sub_denied$;
+RESET ROLE;
+INSERT INTO public.platform_subscription_managers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+SET LOCAL ROLE vinclea_auth;
+DO $sub_create$
+DECLARE result jsonb; replay jsonb; t_a constant uuid := '00000000-0000-4000-8000-000000000041'; t_b constant uuid := '00000000-0000-4000-8000-000000000042'; plan constant uuid := '00000000-0000-4000-8000-000000000031';
+BEGIN
+  IF public.create_platform_subscription(repeat('c',64),t_a,plan,'2027-01-01','2027-02-01','s1')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Non-MFA session created a subscription'; END IF;
+  IF public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-02-01','2027-02-01','s1')->>'outcome' <> 'invalid'
+    OR public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-03-01','2027-02-01','s1')->>'outcome' <> 'invalid'
+    OR public.create_platform_subscription(repeat('b',64),t_a,plan,'1999-12-31','2027-02-01','s1')->>'outcome' <> 'invalid'
+    OR public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-01-01','2201-01-01','s1')->>'outcome' <> 'invalid'
+    OR public.create_platform_subscription(repeat('b',64),NULL,plan,'2027-01-01','2027-02-01','s1')->>'outcome' <> 'invalid'
+    OR public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-01-01','2027-02-01',E'bad\nkey')->>'outcome' <> 'invalid' THEN
+    RAISE EXCEPTION 'Invalid subscription input accepted'; END IF;
+  IF public.create_platform_subscription(repeat('b',64),'00000000-0000-4000-8000-0000000000ff',plan,'2027-01-01','2027-02-01','s1')->>'outcome' <> 'missing'
+    OR public.create_platform_subscription(repeat('b',64),t_a,'00000000-0000-4000-8000-0000000000ff','2027-01-01','2027-02-01','s1')->>'outcome' <> 'missing' THEN
+    RAISE EXCEPTION 'Unknown institution or plan not rejected'; END IF;
+  result := public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-01-01','2027-02-01','s1');
+  IF result->>'outcome' <> 'ok' OR result #>> '{subscription,status}' <> 'pending_activation'
+    OR result #>> '{subscription,institutionId}' <> t_a::text OR result #>> '{subscription,planVersionId}' <> plan::text
+    OR result #>> '{subscription,periodStart}' <> '2027-01-01' OR result #>> '{subscription,periodEnd}' <> '2027-02-01' THEN
+    RAISE EXCEPTION 'Subscription wrong: %', result; END IF;
+  replay := public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-01-01','2027-02-01','s1');
+  IF replay IS DISTINCT FROM result THEN RAISE EXCEPTION 'Replay changed result: %', replay; END IF;
+  -- Same key with other data conflicts; another key for an institution that already has one conflicts.
+  IF public.create_platform_subscription(repeat('b',64),t_a,plan,'2027-01-01','2027-03-01','s1')->>'outcome' <> 'conflict'
+    OR public.create_platform_subscription(repeat('b',64),t_b,plan,'2027-01-01','2027-02-01','s1')->>'outcome' <> 'conflict'
+    OR public.create_platform_subscription(repeat('b',64),t_a,'00000000-0000-4000-8000-000000000032','2027-02-01','2027-03-01','s2')->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Duplicate or reused-key subscription not rejected'; END IF;
+  -- Another institution (even if not yet active) can use the same plan version.
+  IF public.create_platform_subscription(repeat('b',64),t_b,plan,'2027-01-01','2027-02-01','s3') #>> '{subscription,status}' <> 'pending_activation' THEN
+    RAISE EXCEPTION 'Second institution subscription failed'; END IF;
+END $sub_create$;
+RESET ROLE;
+DO $sub_rows$
+BEGIN
+  IF (SELECT count(*) FROM public.subscriptions) <> 2 OR (SELECT count(*) FROM public.platform_subscription_creations) <> 2 THEN
+    RAISE EXCEPTION 'Rejected requests persisted data'; END IF;
+  BEGIN
+    INSERT INTO public.subscriptions (tenant_id, plan_version_id, status, period_start, period_end)
+      VALUES ('00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000032','active','2027-02-01','2027-03-01');
+    RAISE EXCEPTION 'Second current subscription accepted by the table';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+END $sub_rows$;
+-- A cancelled subscription no longer blocks a new one.
+UPDATE public.subscriptions SET status = 'cancelled' WHERE tenant_id = '00000000-0000-4000-8000-000000000041';
+SET LOCAL ROLE vinclea_auth;
+DO $sub_after_cancel$
+BEGIN
+  IF public.create_platform_subscription(repeat('b',64),'00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000032','2027-02-01','2027-03-01','s2') #>> '{subscription,status}' <> 'pending_activation' THEN
+    RAISE EXCEPTION 'Subscription after cancellation failed'; END IF;
+END $sub_after_cancel$;
+-- Listing: reader grant + MFA required, paginated, never exposes unauthenticated callers.
+DO $sub_read$
+DECLARE page jsonb; nxt jsonb;
+BEGIN
+  IF public.read_platform_subscriptions(repeat('e',64),NULL,10) IS NOT NULL
+    OR public.read_platform_subscriptions(repeat('c',64),NULL,10) IS NOT NULL
+    OR public.read_platform_subscriptions(repeat('a',64),NULL,10) IS NOT NULL THEN
+    RAISE EXCEPTION 'Subscriptions listed without reader permission or MFA'; END IF;
+  page := public.read_platform_subscriptions(repeat('b',64),NULL,3);
+  IF jsonb_array_length(page->'items') <> 3 OR page->>'nextCursor' IS NOT NULL THEN RAISE EXCEPTION 'Unexpected page %', page; END IF;
+  page := public.read_platform_subscriptions(repeat('b',64),NULL,1);
+  nxt := public.read_platform_subscriptions(repeat('b',64),(page->>'nextCursor')::uuid,1);
+  IF jsonb_array_length(page->'items') <> 1 OR page->>'nextCursor' IS NULL OR jsonb_array_length(nxt->'items') <> 1
+    OR nxt->'items'->0->>'id' = page->'items'->0->>'id' THEN RAISE EXCEPTION 'Pagination failed % %', page, nxt; END IF;
+  BEGIN
+    PERFORM public.read_platform_subscriptions(repeat('b',64),NULL,101);
+    RAISE EXCEPTION 'Oversized page accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  -- Denial audit accepts the new operations.
+  IF NOT public.record_platform_denial(repeat('e',64),'subscription.create',NULL,'permission')
+    OR NOT public.record_platform_denial(repeat('e',64),'subscription.read',NULL,'permission') THEN
+    RAISE EXCEPTION 'Subscription denials not auditable'; END IF;
+END $sub_read$;
+RESET ROLE;
+UPDATE public.browser_sessions SET revoked_at = now() WHERE digest = repeat('b',64);
+SET LOCAL ROLE vinclea_auth;
+DO $sub_revoked$
+BEGIN
+  IF public.create_platform_subscription(repeat('b',64),'00000000-0000-4000-8000-000000000041','00000000-0000-4000-8000-000000000031','2027-01-01','2027-02-01','s1')->>'outcome' <> 'forbidden'
+    OR public.read_platform_subscriptions(repeat('b',64),NULL,10) IS NOT NULL THEN
+    RAISE EXCEPTION 'Revoked session used subscriptions'; END IF;
+END $sub_revoked$;
+RESET ROLE;
 ROLLBACK;

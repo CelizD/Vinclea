@@ -182,6 +182,54 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions:
+    get:
+      operationId: listSubscriptions
+      summary: List institution subscriptions for a platform administrator.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Page of subscriptions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+    post:
+      operationId: assignSubscription
+      summary: Manually assign a plan version to an institution (initial status pending_activation).
+      description: >
+        Requires an active MFA session, a trusted browser origin and the independent
+        platform_subscription_managers permission. The server sets the initial status to
+        pending_activation; the client cannot choose it. An institution has at most one current
+        (not cancelled) subscription: a second one returns 409. Repeating the same Idempotency-Key
+        with the same data returns the original subscription; different data returns 409.
+        Period dates are calendar dates without a time zone because the billing zone is pending
+        approval. Payment, renewal, grace and proration belong to F11.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSubscription"
+      responses:
+        "201":
+          description: Subscription created, or the original result of a repeated request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
 components:
   securitySchemes:
     BrowserSession:
@@ -275,6 +323,38 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/PlanVersion" }
+        nextCursor: { type: [string, "null"] }
+    SubscriptionStatus:
+      type: string
+      description: Candidate list from SUBSCRIPTION_ENGINE.md; assignment only creates pending_activation.
+      enum: [trial, pending_activation, active, past_due, grace, suspended, cancelled]
+    NewSubscription:
+      type: object
+      additionalProperties: false
+      required: [institutionId, planVersionId, periodStart, periodEnd]
+      properties:
+        institutionId: { type: string, format: uuid }
+        planVersionId: { type: string, format: uuid }
+        periodStart: { type: string, format: date, description: "2000-01-01 to 2200-12-31." }
+        periodEnd: { type: string, format: date, description: Must be after periodStart. }
+    Subscription:
+      type: object
+      additionalProperties: false
+      required: [id, institutionId, planVersionId, status, periodStart, periodEnd]
+      properties:
+        id: { type: string, format: uuid }
+        institutionId: { type: string, format: uuid }
+        planVersionId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/SubscriptionStatus" }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+    SubscriptionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Subscription" }
         nextCursor: { type: [string, "null"] }
   responses:
     Unauthenticated:

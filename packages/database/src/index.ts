@@ -71,6 +71,16 @@ export async function readPlatformCatalog(client: PrismaClient, digest: string, 
   return rows[0]?.page ?? null;
 }
 
+export async function readPlatformSubscriptions(client: PrismaClient, digest: string, cursor: string | null, limit: number) {
+  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_subscriptions(${digest}, ${cursor}::uuid, ${limit}::integer) AS page`;
+  return rows[0]?.page ?? null;
+}
+
+export async function createPlatformSubscription(client: PrismaClient, digest: string, input: { institutionId: string; planVersionId: string; periodStart: string; periodEnd: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; subscription?: Prisma.JsonValue } }>>`SELECT public.create_platform_subscription(${digest}, ${input.institutionId}::uuid, ${input.planVersionId}::uuid, ${input.periodStart}::date, ${input.periodEnd}::date, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
 export async function editPlatformInstitution(client: PrismaClient, digest: string, id: string, name: string, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.edit_platform_institution(${digest}, ${id}::uuid, ${name}, ${requestKey}) AS result`;
   return rows[0]?.result;
@@ -86,7 +96,7 @@ export async function createPlatformPlanVersion(client: PrismaClient, digest: st
   return rows[0]?.result;
 }
 
-export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish";
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read";
 
 /** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
 export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {
