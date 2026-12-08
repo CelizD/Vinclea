@@ -498,4 +498,90 @@ BEGIN
   IF public.read_platform_audit(repeat('b',64),NULL,NULL,10) IS NOT NULL THEN RAISE EXCEPTION 'Revoked session read the audit'; END IF;
 END $audit_revoked$;
 RESET ROLE;
+-- Entitlement verification (BR-18): only trial/active grant, only for the session's own institution.
+SET LOCAL ROLE vinclea_auth;
+DO $entitlement_auth$
+BEGIN
+  IF has_function_privilege(current_user,'public.resolve_tenant_entitlement(uuid,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'Auth role can resolve entitlements'; END IF;
+END $entitlement_auth$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_runtime;
+DO $entitlement_runtime$
+BEGIN
+  IF has_table_privilege(current_user,'public.subscriptions','SELECT') OR has_table_privilege(current_user,'public.plan_entitlements','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can read commercial tables directly'; END IF;
+  PERFORM set_config('vinclea.tenant_id','00000000-0000-4000-8000-000000000041',true);
+  -- pending_activation (set by manual assignment) grants nothing.
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041','campuses') <>
+     '{"granted": false, "reason": "status_not_entitled", "limit": null}'::jsonb THEN
+    RAISE EXCEPTION 'pending_activation granted rights'; END IF;
+END $entitlement_runtime$;
+RESET ROLE;
+UPDATE public.subscriptions SET status = 'active' WHERE tenant_id = '00000000-0000-4000-8000-000000000041' AND status = 'pending_activation';
+UPDATE public.subscriptions SET status = 'trial' WHERE tenant_id = '00000000-0000-4000-8000-000000000042';
+SET LOCAL ROLE vinclea_runtime;
+DO $entitlement_granted$
+DECLARE st text;
+BEGIN
+  PERFORM set_config('vinclea.tenant_id','00000000-0000-4000-8000-000000000041',true);
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041','campuses') <> '{"granted": true, "reason": "ok", "limit": null}'::jsonb
+    OR public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041','missing-right') <> '{"granted": false, "reason": "no_entitlement", "limit": null}'::jsonb THEN
+    RAISE EXCEPTION 'Active subscription entitlement wrong'; END IF;
+  -- Another institution, a missing scope and malformed keys are refused, never answered.
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses')->>'reason' <> 'out_of_scope'
+    OR public.resolve_tenant_entitlement(NULL,'campuses')->>'reason' <> 'invalid'
+    OR public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041','')->>'reason' <> 'invalid'
+    OR public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041',repeat('x',101))->>'reason' <> 'invalid'
+    OR public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041',E'a\nb')->>'reason' <> 'invalid' THEN
+    RAISE EXCEPTION 'Scope or key validation failed'; END IF;
+  PERFORM set_config('vinclea.tenant_id','',true);
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000041','campuses')->>'reason' <> 'out_of_scope' THEN
+    RAISE EXCEPTION 'Answered without a tenant scope'; END IF;
+  -- A trial grants the numeric limit of its plan version.
+  PERFORM set_config('vinclea.tenant_id','00000000-0000-4000-8000-000000000042',true);
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses') <> '{"granted": true, "reason": "ok", "limit": 1}'::jsonb THEN
+    RAISE EXCEPTION 'Trial limit wrong'; END IF;
+END $entitlement_granted$;
+RESET ROLE;
+DO $entitlement_statuses$
+DECLARE st text;
+BEGIN
+  FOREACH st IN ARRAY ARRAY['pending_activation','past_due','grace','suspended'] LOOP
+    UPDATE public.subscriptions SET status = st WHERE tenant_id = '00000000-0000-4000-8000-000000000042' AND status <> 'cancelled';
+    PERFORM set_config('vinclea.tenant_id','00000000-0000-4000-8000-000000000042',true);
+    SET LOCAL ROLE vinclea_runtime;
+    IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses')->>'reason' <> 'status_not_entitled' THEN
+      RESET ROLE; RAISE EXCEPTION 'Status % granted rights', st; END IF;
+    RESET ROLE;
+  END LOOP;
+  UPDATE public.subscriptions SET status = 'cancelled' WHERE tenant_id = '00000000-0000-4000-8000-000000000042';
+  SET LOCAL ROLE vinclea_runtime;
+  IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses')->>'reason' <> 'no_subscription' THEN
+    RESET ROLE; RAISE EXCEPTION 'Cancelled subscription still granted: %', public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses'); END IF;
+  RESET ROLE;
+END $entitlement_statuses$;
+-- BR-19: platform support has no academic data access by default. No platform, audit, onboarding,
+-- subscription or authentication role holds any privilege on academic tables; only the tenant
+-- runtime role (bound to an authorized institution by RLS) does.
+DO $br19$
+DECLARE r text; t text; leaked text := '';
+BEGIN
+  FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'vinclea\_%' AND rolname NOT IN ('vinclea_runtime') AND rolname NOT LIKE 'vinclea\_ci\_%' LOOP
+    FOREACH t IN ARRAY ARRAY['academic_groups','academic_periods','academic_subjects','academic_teachers','buildings','floors','campuses','campus_grants','spaces','space_reservations'] LOOP
+      IF has_any_column_privilege(r, 'public.' || t, 'SELECT,INSERT,UPDATE,REFERENCES')
+        OR has_table_privilege(r, 'public.' || t, 'DELETE,TRUNCATE') THEN
+        leaked := leaked || r || ' -> ' || t || '; ';
+      END IF;
+    END LOOP;
+  END LOOP;
+  IF leaked <> '' THEN RAISE EXCEPTION 'Platform roles can reach academic data: %', leaked; END IF;
+  -- Control: the test discriminates, because the tenant runtime role does hold academic privileges.
+  IF NOT has_table_privilege('vinclea_runtime', 'public.campuses', 'SELECT') THEN
+    RAISE EXCEPTION 'BR-19 test cannot detect academic privileges'; END IF;
+  -- Platform permission tables are not readable by the tenant runtime role either.
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'platform\_%'
+      AND has_table_privilege('vinclea_runtime', 'public.' || table_name, 'SELECT,INSERT,UPDATE,DELETE')) THEN
+    RAISE EXCEPTION 'Tenant runtime can reach platform tables'; END IF;
+END $br19$;
 ROLLBACK;

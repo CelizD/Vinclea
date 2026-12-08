@@ -63,6 +63,7 @@ export function createSessionStore(client: PrismaClient) {
 }
 
 export { findAuthorizedCampus } from "./campus-access";
+export { resolveTenantEntitlement, type EntitlementDecision } from "./entitlements";
 export { createOidcTransactionStore } from "./oidc-transactions";
 
 /** Only the auth client may invoke this session-bound read capability. */
