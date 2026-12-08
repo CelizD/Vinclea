@@ -16,8 +16,9 @@ describe("F03 platform input", () => {
 
   it("accepts valid institution and rejects malformed or injected properties", () => {
     expect(parseOnboarding(institution)).toEqual(institution);
+    expect(parseOnboarding({...institution, administratorEmail: " ADMIN@EXAMPLE.TEST ", name: " Test "})).toMatchObject({administratorEmail:"admin@example.test",name:"Test"});
     for (const invalid of [
-      null, [], { ...institution, slug: "Demo" }, { ...institution, name: " " },
+      null, [], { ...institution, slug: "Demo" }, { ...institution, slug: "a".repeat(81) }, { ...institution, name: "a".repeat(201) }, { ...institution, name: " " },
       { ...institution, timezone: "+01:00" }, { ...institution, timezone: "Fake/Zone" },
       { ...institution, administratorEmail: "not-an-email" },
       { ...institution, status: "ACTIVE" }, { ...institution, administratorEmail: undefined },

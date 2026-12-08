@@ -24,11 +24,11 @@ export function createIdentityLookup(client: PrismaClient) {
 /** Use only the dedicated authentication database client. */
 export function createSessionStore(client: PrismaClient) {
   return {
-    async create(digest: string, userId: string, createdAt: Date, expiresAt: Date, mfaVerified: boolean) {
+    async create(digest: string, userId: string, createdAt: Date, expiresAt: Date, mfaVerified: boolean, verifiedEmail?: string | null) {
       const count = await client.$executeRaw`
         WITH issued AS (
-          INSERT INTO public.browser_sessions (digest, user_id, created_at, expires_at, mfa_verified)
-          SELECT ${digest}, id, ${createdAt}, ${expiresAt}, ${mfaVerified} FROM public.users
+          INSERT INTO public.browser_sessions (digest, user_id, created_at, expires_at, mfa_verified, verified_email)
+          SELECT ${digest}, id, ${createdAt}, ${expiresAt}, ${mfaVerified}, ${verifiedEmail ?? null} FROM public.users
           WHERE id = ${userId}::uuid AND status = 'ACTIVE'
             AND (${mfaVerified} OR NOT public.user_requires_mfa(id))
           RETURNING user_id
@@ -78,5 +78,18 @@ export async function editPlatformInstitution(client: PrismaClient, digest: stri
 
 export async function changePlatformInstitutionStatus(client: PrismaClient, digest: string, id: string, status: "ACTIVE" | "SUSPENDED", requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.change_platform_institution_status(${digest}, ${id}::uuid, ${status}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function onboardInstitution(client: PrismaClient, digest: string, input: {slug: string; name: string; timezone: string; administratorEmail: string}, key: string) {
+  const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue; invitationId?: string}}>>`SELECT public.onboard_institution(${digest}, ${input.slug}, ${input.name}, ${input.timezone}, ${input.administratorEmail}, ${key}) AS result`;
+  return rows[0]?.result;
+}
+export async function enrollInvitedIdentity(client: PrismaClient, issuer: string, subject: string, email: string) {
+  const rows = await client.$queryRaw<Array<{userId: string | null}>>`SELECT public.enroll_invited_identity(${issuer}, ${subject}, ${email})::text AS "userId"`;
+  return rows[0]?.userId ?? null;
+}
+export async function acceptInstitutionInvitation(client: PrismaClient, digest: string, id: string) {
+  const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue}}>>`SELECT public.accept_institution_invitation(${digest}, ${id}::uuid) AS result`;
   return rows[0]?.result;
 }

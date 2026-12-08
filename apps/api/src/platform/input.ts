@@ -51,18 +51,18 @@ export function parseInstitutionId(value: unknown): string {
 export function parseOnboarding(value: unknown) {
   const input = record(value, ["slug", "name", "timezone", "administratorEmail"]);
   const slug = nonblank(input.slug, "slug");
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) fail("slug");
-  const name = nonblank(input.name, "name");
+  if (slug.length > 80 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) fail("slug");
+  const name = parseInstitutionEdit({ name: input.name }).name;
   const timezone = nonblank(input.timezone, "timezone");
   // Reject numeric offsets; the contract requires a named IANA zone.
-  if (!/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(timezone)) fail("timezone");
+  if (timezone.length > 100 || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(timezone)) fail("timezone");
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone });
   } catch {
     fail("timezone");
   }
-  const administratorEmail = nonblank(input.administratorEmail, "administratorEmail");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail)) fail("administratorEmail");
+  const administratorEmail = nonblank(input.administratorEmail, "administratorEmail").trim().toLowerCase();
+  if (administratorEmail.length > 254 || [...administratorEmail].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail)) fail("administratorEmail");
   return { slug, name, timezone, administratorEmail };
 }
 

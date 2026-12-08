@@ -2,9 +2,10 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
+import { authenticateToken } from "./introspection";
 import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
 import { SESSION_COOKIE, clearSessionCookie, sessionDigest } from "./session-policy";
 import { createSessionService } from "./session-service";
@@ -14,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -64,6 +65,16 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         subject === expectedSubject
           ? lookup(issuer, subject)
           : Promise.resolve(null), request),
+    enroll: async (token: string, subject: string, email: string) => {
+      const identity = await authenticateToken(token, config, request);
+      if (!identity || identity.subject !== subject) return null;
+      const userId = await enrollInvitedIdentity(authClient, identity.issuer, subject, email);
+      return userId ? { userId, expiresAt: identity.expiresAt } : null;
+    },
+    onboard: (secret: string, input: ReturnType<typeof parseOnboarding>, key: string) =>
+      onboardInstitution(authClient, sessionDigest(secret), input, key),
+    acceptInvitation: (secret: string, id: string) =>
+      acceptInstitutionInvitation(authClient, sessionDigest(secret), id),
     findCampus: (userId: string, tenantId: string, campusId: string) =>
       findAuthorizedCampus(runtimeClient, userId, tenantId, campusId),
     readPlatform: (secret: string, catalog: "tenants" | "plans", cursor: string | null, limit: number) =>
@@ -115,13 +126,16 @@ export class BrowserSessionsController {
     const authorization = await this.auth.oidc.complete(secret, query).catch(() => null);
     if (!authorization) throw new UnauthorizedException();
     response.setHeader("Set-Cookie", oidcCookie());
-    const identity = await this.auth.identify(authorization.token, authorization.subject);
+    let identity = await this.auth.identify(authorization.token, authorization.subject);
+    if (!identity && authorization.mfaVerified && authorization.verifiedEmail) {
+      identity = await this.auth.enroll(authorization.token, authorization.subject, authorization.verifiedEmail).catch(() => null);
+    }
     if (!identity) throw new UnauthorizedException();
     const previous = readSessionCookie(cookie);
     let issued: string | null;
     try {
       if (previous) await this.auth.sessions.logout(previous);
-      issued = await this.auth.sessions.issue({ ...identity, mfaVerified: authorization.mfaVerified });
+      issued = await this.auth.sessions.issue({ ...identity, mfaVerified: authorization.mfaVerified, verifiedEmail: authorization.verifiedEmail });
     } catch {
       throw new ServiceUnavailableException();
     }
@@ -203,6 +217,31 @@ export class PlatformCatalogController {
     return this.list("tenants", cookie, cursor, limit);
   }
 
+  @Post("tenants")
+  @Header("Cache-Control", "private, no-store")
+  async onboard(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Headers("idempotency-key") requestKey: unknown,
+    @Body() body: unknown,
+  ) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    let input: ReturnType<typeof parseOnboarding>, key: string;
+    try { input = parseOnboarding(body); key = parseIdempotencyKey(requestKey); }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await this.auth.onboard(secret, input, key).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": throw new ForbiddenException();
+      case "conflict": throw new ConflictException();
+      case "invalid": throw new UnprocessableEntityException();
+      case "ok": return { institution: result.institution, invitationId: result.invitationId };
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
   @Patch("tenants/:id")
   @Header("Cache-Control", "private, no-store")
   async edit(
@@ -280,10 +319,40 @@ export class PlatformCatalogController {
   }
 }
 
+@Controller("api/v1/invitations")
+export class InstitutionInvitationController {
+  constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+
+  @Post(":id/accept")
+  @HttpCode(200)
+  @Header("Cache-Control", "private, no-store")
+  async accept(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Param("id") id: unknown,
+  ) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    let invitationId: string;
+    try { invitationId = parseInstitutionId(id); }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await this.auth.acceptInvitation(secret, invitationId).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": throw new ForbiddenException();
+      case "missing": throw new NotFoundException();
+      case "conflict": throw new ConflictException();
+      case "ok": return result.institution;
+      default: throw new ServiceUnavailableException();
+    }
+  }
+}
+
 export function authModuleOptions(runtime: ReturnType<typeof createAuthRuntime>) {
   if (!runtime) return { controllers: [], providers: [] };
   return {
-    controllers: [BrowserSessionsController, CampusController, PlatformCatalogController],
+    controllers: [BrowserSessionsController, CampusController, PlatformCatalogController, InstitutionInvitationController],
     providers: [{ provide: AUTH, useValue: runtime }],
   };
 }

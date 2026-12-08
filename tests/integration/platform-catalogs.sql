@@ -124,4 +124,49 @@ BEGIN
     RAISE EXCEPTION 'Invalid session was not denied';
   END IF;
 END $status_auth_privileges$;
+RESET ROLE;
+INSERT INTO public.platform_onboarding_managers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+UPDATE public.browser_sessions SET revoked_at=NULL WHERE digest=repeat('b',64);
+SET LOCAL ROLE vinclea_runtime;
+DO $onboarding_privileges$
+BEGIN
+  IF has_function_privilege(current_user,'public.onboard_institution(text,text,text,text,text,text)','EXECUTE')
+    OR has_function_privilege(current_user,'public.accept_institution_invitation(text,uuid)','EXECUTE')
+    OR has_table_privilege(current_user,'public.institution_invitations','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can access onboarding';
+  END IF;
+END $onboarding_privileges$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $onboarding_test$
+DECLARE result jsonb; invite_id uuid;
+BEGIN
+  IF has_table_privilege(current_user,'public.institution_invitations','INSERT')
+    OR has_table_privilege(current_user,'public.platform_onboarding_managers','INSERT') THEN
+    RAISE EXCEPTION 'Auth has direct onboarding write privilege'; END IF;
+  IF public.onboard_institution(repeat('c',64),'onboard-test','Test','UTC','invite@example.invalid','key')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Non-MFA registration accepted'; END IF;
+  result := public.onboard_institution(repeat('b',64),'onboard-test','Test','UTC','invite@example.invalid','key');
+  IF result #>> '{institution,status}' IS DISTINCT FROM 'INVITED' THEN RAISE EXCEPTION 'Registration failed %', result; END IF;
+  invite_id := (result->>'invitationId')::uuid;
+  IF public.accept_institution_invitation(repeat('b',64),invite_id)->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Unverified email accepted'; END IF;
+  IF public.enroll_invited_identity('https://id.example.invalid','unknown','other@example.invalid') IS NOT NULL THEN
+    RAISE EXCEPTION 'Uninvited user enrolled'; END IF;
+END $onboarding_test$;
+RESET ROLE;
+UPDATE public.institution_invitations SET created_at=now()-interval '8 days',expires_at=now()-interval '1 day' WHERE administrator_email='invite@example.invalid';
+INSERT INTO public.users(id,email_normalized,status) VALUES ('00000000-0000-4000-8000-000000000034','invite@example.invalid','ACTIVE');
+INSERT INTO public.browser_sessions(digest,user_id,expires_at,mfa_verified,verified_email) VALUES
+  (repeat('d',64),'00000000-0000-4000-8000-000000000034',now()+interval '1 hour',true,'invite@example.invalid');
+SELECT set_config('vinclea.test_invite_id',(SELECT id::text FROM public.institution_invitations WHERE administrator_email='invite@example.invalid'),true);
+SET LOCAL ROLE vinclea_auth;
+DO $expired$
+BEGIN
+  IF public.accept_institution_invitation(repeat('d',64),current_setting('vinclea.test_invite_id')::uuid)->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Expired invitation accepted'; END IF;
+  IF public.enroll_invited_identity('https://id.example.invalid','attacker','invite@example.invalid') IS NOT NULL THEN
+    RAISE EXCEPTION 'Existing account linked by email'; END IF;
+END $expired$;
+RESET ROLE;
 ROLLBACK;
