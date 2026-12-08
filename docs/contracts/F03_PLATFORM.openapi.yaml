@@ -441,7 +441,7 @@ components:
         actorUserId: { type: string, format: uuid }
         operation:
           type: string
-          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read]
+          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read, invitation.manage, invitation.reissue, invitation.revoke]
         outcome:
           type: string
           description: applied, or denied:permission, denied:mfa_required, denied:origin.

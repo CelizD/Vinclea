@@ -472,6 +472,26 @@ BEGIN
 END $audit_denied$;
 RESET ROLE;
 INSERT INTO public.platform_audit_readers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+-- A reissue: the first invitation of a tenant is revoked and superseded by a new one, with its action record.
+DO $audit_reissue_setup$
+DECLARE first_invitation uuid; second_invitation uuid := gen_random_uuid();
+BEGIN
+  -- Earlier lifecycle tests may already have reissued an invitation; create one only if none exists.
+  IF EXISTS (SELECT 1 FROM public.institution_invitation_actions WHERE action = 'reissue') THEN
+    PERFORM set_config('vinclea.test_reissued', (SELECT invitation_id::text FROM public.institution_invitation_actions WHERE action = 'reissue' ORDER BY created_at LIMIT 1), true);
+    RETURN;
+  END IF;
+  SELECT id INTO first_invitation FROM public.institution_invitations WHERE administrator_email = 'invite@example.invalid' AND supersedes_id IS NULL;
+  IF first_invitation IS NULL THEN RAISE EXCEPTION 'Fixture invitation missing'; END IF;
+  UPDATE public.institution_invitations SET revoked_at = now(), revoked_by = '00000000-0000-4000-8000-000000000033' WHERE id = first_invitation;
+  INSERT INTO public.institution_invitations (id, tenant_id, created_by, administrator_email, idempotency_key, requested, result, expires_at, supersedes_id)
+    SELECT second_invitation, tenant_id, '00000000-0000-4000-8000-000000000033', administrator_email, 'reissue-secret-key', requested, result, now() + interval '7 days', first_invitation
+    FROM public.institution_invitations WHERE id = first_invitation;
+  INSERT INTO public.institution_invitation_actions (actor_id, request_key, invitation_id, action, result)
+    VALUES ('00000000-0000-4000-8000-000000000033', 'reissue-secret-key', second_invitation, 'reissue', '{}'::jsonb);
+  PERFORM set_config('vinclea.test_reissued', second_invitation::text, true);
+END $audit_reissue_setup$;
+SELECT set_config('vinclea.test_onboard_count', (SELECT count(*) FROM public.institution_invitations WHERE supersedes_id IS NULL)::text, true);
 SET LOCAL ROLE vinclea_auth;
 DO $audit_read$
 DECLARE everything jsonb; page jsonb; seen text[] := '{}'; whole text[]; cursor_text text; at_value timestamptz; id_value text; total integer;
@@ -485,6 +505,15 @@ BEGIN
   everything := public.read_platform_audit(repeat('b',64),NULL,NULL,100);
   total := jsonb_array_length(everything->'items');
   IF total < 6 OR everything->>'nextCursor' IS NOT NULL THEN RAISE EXCEPTION 'Unexpected audit %', everything; END IF;
+  -- A reissue is its own action, targets the new invitation, and is not counted as another onboarding.
+  IF (SELECT count(*) FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'institution.onboard') <>
+     current_setting('vinclea.test_onboard_count')::bigint THEN
+    RAISE EXCEPTION 'Reissued invitation counted as onboarding: %', everything; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'invitation.reissue'
+      AND i->>'outcome' = 'applied' AND i->>'targetId' = current_setting('vinclea.test_reissued')) THEN
+    RAISE EXCEPTION 'Reissue missing from audit: %', everything; END IF;
+  IF position('reissue-secret-key' in everything::text) > 0 OR everything::text ~ 'invitation\.(reissue|revoke):[0-9a-f-]{36}:[^0-9a-f"]' THEN
+    RAISE EXCEPTION 'Audit leaks an invitation request key'; END IF;
   -- Applied actions and denials both appear; sensitive values never do.
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'plan.publish' AND i->>'outcome' = 'applied')
     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'subscription.create' AND i->>'outcome' = 'applied')

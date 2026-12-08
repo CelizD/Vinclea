@@ -501,6 +501,11 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.deepEqual(await (await register(registration,"onboard")).json(),created);
   await fixtureAdmin.$executeRaw`DELETE FROM public.platform_onboarding_managers WHERE user_id=${fixture(1)}::uuid`;
   assert.equal((await manage(currentInvitation,"revoke","no-permission")).status,403);
+  // Denied invitation management is audited: the bad origin earlier and the missing permission just now.
+  assert.deepEqual(
+    await fixtureAdmin.$queryRaw`SELECT reason FROM public.platform_denials WHERE operation = 'invitation.manage' ORDER BY reason`,
+    [{ reason: "origin" }, { reason: "permission" }],
+  );
   assert.equal((await register(registration, "onboard")).status, 403);
   subject = "new-invited-ci";
   email = registration.administratorEmail;

@@ -274,7 +274,7 @@ export class PlatformCatalogController {
   ) {
     const secret = readSessionCookie(cookie);
     if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
-    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "invitation.manage", null, "origin");
     let target: string, key: string, operation: ReturnType<typeof parseInvitationAction>;
     try {
       target = parseInstitutionId(id);
@@ -287,7 +287,7 @@ export class PlatformCatalogController {
     const result = await this.auth.manageInvitation(secret, target, operation, key)
       .catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "forbidden": throw new ForbiddenException();
+      case "forbidden": return this.deny(secret, "invitation.manage", target, "permission");
       case "missing": throw new NotFoundException();
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
