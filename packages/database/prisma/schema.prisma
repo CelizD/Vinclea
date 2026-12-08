@@ -30,11 +30,15 @@ model User {
 model Tenant {
   id String @id @default(uuid()) @db.Uuid
   slug String @unique
+  name String
   status IdentityStatus @default(INVITED)
   timezone String
   memberships Membership[]
   roles Role[]
   campuses Campus[]
+  academicPeriods AcademicPeriod[]
+  academicSubjects AcademicSubject[]
+  academicTeachers AcademicTeacher[]
   @@map("tenants")
 }
 model Membership {
@@ -96,6 +100,8 @@ model Campus {
   name String
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   grants CampusGrant[]
+  buildings Building[]
+  academicGroups AcademicGroup[]
   @@unique([tenantId,id])
   @@unique([tenantId,code])
   @@map("campuses")
@@ -152,4 +158,150 @@ model OidcTransaction {
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
   @@index([expiresAt])
   @@map("oidc_transactions")
+}
+
+model PlanVersion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key String
+  name String
+  version Int
+  entitlements PlanEntitlement[]
+  @@unique([key, version])
+  @@map("plan_versions")
+}
+
+model PlanEntitlement {
+  planVersionId String @map("plan_version_id") @db.Uuid
+  key String
+  limit Int?
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  @@id([planVersionId, key])
+  @@map("plan_entitlements")
+}
+
+model Building {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  code String
+  name String
+  campus Campus @relation(fields: [tenantId, campusId], references: [tenantId, id], onDelete: Restrict)
+  floors Floor[]
+  @@unique([tenantId, campusId, id])
+  @@unique([tenantId, campusId, code])
+  @@map("buildings")
+}
+
+model Floor {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  buildingId String @map("building_id") @db.Uuid
+  level Int
+  label String
+  accessible Boolean @default(false)
+  building Building @relation(fields: [tenantId, campusId, buildingId], references: [tenantId, campusId, id], onDelete: Restrict)
+  spaces Space[]
+  @@unique([tenantId, campusId, id])
+  @@unique([tenantId, campusId, buildingId, level])
+  @@map("floors")
+}
+
+enum AcademicPeriodStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+model AcademicPeriod {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  code String
+  name String
+  startDate DateTime @map("start_date") @db.Date
+  endDate DateTime @map("end_date") @db.Date
+  status AcademicPeriodStatus @default(DRAFT)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  groups AcademicGroup[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("academic_periods")
+}
+
+model AcademicSubject {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("academic_subjects")
+}
+
+model AcademicTeacher {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("academic_teachers")
+}
+
+model AcademicGroup {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  periodId String @map("period_id") @db.Uuid
+  code String
+  size Int
+  active Boolean @default(true)
+  campus Campus @relation(fields: [tenantId, campusId], references: [tenantId, id], onDelete: Restrict)
+  period AcademicPeriod @relation(fields: [tenantId, periodId], references: [tenantId, id], onDelete: Restrict)
+  @@unique([tenantId, campusId, periodId, id])
+  @@unique([tenantId, campusId, periodId, code])
+  @@index([tenantId, periodId], map: "academic_groups_tenant_period_idx")
+  @@map("academic_groups")
+}
+
+enum SpaceKind {
+  CLASSROOM
+  LABORATORY
+  SPECIAL
+}
+
+model Space {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  floorId String @map("floor_id") @db.Uuid
+  code String
+  name String
+  kind SpaceKind
+  capacity Int
+  active Boolean @default(true)
+  floor Floor @relation(fields: [tenantId, campusId, floorId], references: [tenantId, campusId, id], onDelete: Restrict)
+  reservations SpaceReservation[]
+  @@unique([tenantId, campusId, id])
+  @@unique([tenantId, campusId, code])
+  @@index([tenantId, campusId, floorId], map: "spaces_tenant_campus_floor_idx")
+  @@map("spaces")
+}
+
+model SpaceReservation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  spaceId String @map("space_id") @db.Uuid
+  startsAt DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt DateTime @map("ends_at") @db.Timestamptz(3)
+  label String
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  space Space @relation(fields: [tenantId, campusId, spaceId], references: [tenantId, campusId, id], onDelete: Restrict)
+  @@index([tenantId, campusId, spaceId], map: "space_reservations_tenant_campus_space_idx")
+  @@map("space_reservations")
 }
