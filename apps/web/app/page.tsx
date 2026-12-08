@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -18,6 +19,9 @@ export default function Home() {
           </Card>
         ))}
       </section>
+      <p className="text-sm">
+        <Link className="font-medium text-primary underline underline-offset-4" href="/plataforma">Administración de plataforma (VORANTHEUS)</Link>
+      </p>
     </main>
   );
 }
