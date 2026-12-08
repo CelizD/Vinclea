@@ -25,6 +25,7 @@ model User {
   identities ExternalIdentity[]
   sessions BrowserSession[]
   sessionAudits BrowserSessionAudit[]
+  platformCatalogReader PlatformCatalogReader?
   @@map("users")
 }
 model Tenant {
@@ -304,4 +305,10 @@ model SpaceReservation {
   space Space @relation(fields: [tenantId, campusId, spaceId], references: [tenantId, campusId, id], onDelete: Restrict)
   @@index([tenantId, campusId, spaceId], map: "space_reservations_tenant_campus_space_idx")
   @@map("space_reservations")
+}
+
+model PlatformCatalogReader {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_catalog_readers")
 }

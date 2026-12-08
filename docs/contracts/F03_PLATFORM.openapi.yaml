@@ -24,6 +24,7 @@ paths:
                 $ref: "#/components/schemas/InstitutionPage"
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
     post:
       operationId: onboardInstitution
       summary: Create an institution and its first administrator invitation atomically.
@@ -95,6 +96,7 @@ paths:
                 $ref: "#/components/schemas/PlanPage"
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
     post:
       operationId: createPlanVersion
       summary: Create an immutable version of plan rights.
@@ -128,7 +130,7 @@ components:
     Cursor:
       name: cursor
       in: query
-      schema: { type: string, minLength: 1 }
+      schema: { type: string, format: uuid }
     Limit:
       name: limit
       in: query
