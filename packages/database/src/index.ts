@@ -67,7 +67,6 @@ export { createOidcTransactionStore } from "./oidc-transactions";
 
 /** Only the auth client may invoke this session-bound read capability. */
 export async function readPlatformCatalog(client: PrismaClient, digest: string, catalog: "tenants" | "plans", cursor: string | null, limit: number) {
-  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>
-    `SELECT public.read_platform_catalog(${digest}, ${catalog}, ${cursor}::uuid, ${limit}::integer) AS page`;
+  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_catalog(${digest}, ${catalog}, ${cursor}::uuid, ${limit}::integer) AS page`;
   return rows[0]?.page ?? null;
 }
