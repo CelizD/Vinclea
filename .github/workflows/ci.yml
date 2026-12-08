@@ -47,6 +47,8 @@ jobs:
       - run: docker compose exec -T postgres psql -U vinclea -d vinclea -c "SELECT * FROM schema_marker;"
       - name: Tenant isolation integration tests
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/tenant-isolation.sql
+      - name: Platform plan catalog integration tests
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/platform-catalogs.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build

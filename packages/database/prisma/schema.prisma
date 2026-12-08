@@ -30,6 +30,7 @@ model User {
 model Tenant {
   id String @id @default(uuid()) @db.Uuid
   slug String @unique
+  name String
   status IdentityStatus @default(INVITED)
   timezone String
   memberships Membership[]
@@ -152,4 +153,23 @@ model OidcTransaction {
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
   @@index([expiresAt])
   @@map("oidc_transactions")
+}
+
+model PlanVersion {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key String
+  name String
+  version Int
+  entitlements PlanEntitlement[]
+  @@unique([key, version])
+  @@map("plan_versions")
+}
+
+model PlanEntitlement {
+  planVersionId String @map("plan_version_id") @db.Uuid
+  key String
+  limit Int?
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  @@id([planVersionId, key])
+  @@map("plan_entitlements")
 }
