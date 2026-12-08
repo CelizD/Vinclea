@@ -70,3 +70,8 @@ export async function readPlatformCatalog(client: PrismaClient, digest: string, 
   const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_catalog(${digest}, ${catalog}, ${cursor}::uuid, ${limit}::integer) AS page`;
   return rows[0]?.page ?? null;
 }
+
+export async function editPlatformInstitution(client: PrismaClient, digest: string, id: string, name: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.edit_platform_institution(${digest}, ${id}::uuid, ${name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}

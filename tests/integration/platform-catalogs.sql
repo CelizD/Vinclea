@@ -80,4 +80,26 @@ BEGIN
     RAISE EXCEPTION 'Revoked session received platform data';
   END IF;
 END $platform_revocation$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_runtime;
+DO $editor_privileges$
+BEGIN
+  IF has_function_privilege(current_user, 'public.edit_platform_institution(text,uuid,text,text)', 'EXECUTE')
+    OR has_table_privilege(current_user, 'public.platform_institution_editors', 'INSERT') THEN
+    RAISE EXCEPTION 'Runtime can access platform edit capability';
+  END IF;
+END $editor_privileges$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $editor_auth_privileges$
+BEGIN
+  IF has_table_privilege(current_user, 'public.platform_institution_editors', 'INSERT')
+    OR has_table_privilege(current_user, 'public.platform_institution_edits', 'DELETE')
+    OR has_column_privilege(current_user, 'public.tenants', 'name', 'UPDATE') THEN
+    RAISE EXCEPTION 'Auth role has direct platform write privileges';
+  END IF;
+  IF public.edit_platform_institution(repeat('a',64), '00000000-0000-4000-8000-000000000031', 'Test', 'key')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Invalid session was not denied';
+  END IF;
+END $editor_auth_privileges$;
 ROLLBACK;
