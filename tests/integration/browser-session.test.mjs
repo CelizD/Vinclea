@@ -247,6 +247,39 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     });
     assert.equal((await platform("tenants?cursor=invalid", elevatedCookie)).status, 422);
     assert.equal((await platform("plans?limit=101", elevatedCookie)).status, 422);
+    const publish = (body, key, session = elevatedCookie, origin = trustedOrigin) =>
+      fetch(base + "/api/v1/platform/plans", {
+        method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(body),
+      });
+    const draft = { key: "http-race", name: "Race", entitlements: [{ key: "campuses", limit: 2 }, { key: "courses", limit: null }] };
+    assert.equal((await publish(draft, "plan-1")).status, 403);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.platform_plan_managers (user_id) VALUES (${fixture(1)}::uuid)`;
+    try {
+      assert.equal((await publish(draft, "plan-1", ordinaryCookie)).status, 401);
+      assert.equal((await publish(draft, "plan-1", elevatedCookie, "https://evil.invalid")).status, 403);
+      assert.equal((await publish({ ...draft, version: 9 }, "plan-1")).status, 422);
+      assert.equal((await publish({ ...draft, entitlements: [{ key: "a", limit: -1 }] }, "plan-1")).status, 422);
+      const first = await publish(draft, "plan-1");
+      assert.equal(first.status, 201);
+      assert.match(first.headers.get("cache-control"), /no-store/);
+      const version1 = await first.json();
+      assert.equal(version1.version, 1);
+      const sameKey = await Promise.all([publish(draft, "plan-1"), publish(draft, "plan-1")]);
+      assert.deepEqual(sameKey.map((response) => response.status), [201, 201]);
+      for (const response of sameKey) assert.deepEqual(await response.json(), version1);
+      assert.equal((await publish({ ...draft, name: "Other" }, "plan-1")).status, 409);
+      // Concurrent publications with distinct keys get distinct, gap-free versions.
+      const racing = await Promise.all(Array.from({ length: 6 }, (_, index) => publish(draft, "plan-race-" + index)));
+      assert.ok(racing.every((response) => response.status === 201));
+      const versions = (await Promise.all(racing.map((response) => response.json()))).map((plan) => plan.version);
+      assert.deepEqual(versions.sort((left, right) => left - right), [2, 3, 4, 5, 6, 7]);
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_plan_creations`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.plan_entitlements WHERE plan_version_id IN (SELECT id FROM public.plan_versions WHERE key = 'http-race')`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.plan_versions WHERE key = 'http-race'`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_plan_managers WHERE user_id = ${fixture(1)}::uuid`;
+    }
     const subscribe = (body, key, session = elevatedCookie, origin = trustedOrigin) =>
       fetch(base + "/api/v1/platform/subscriptions", {
         method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
@@ -278,6 +311,18 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(listed.status, 200);
       assert.deepEqual((await listed.json()).items, [subscription]);
       assert.equal((await platform("subscriptions", ordinaryCookie)).status, 401);
+      // Concurrency: the same key twice replays one result; distinct keys create exactly one current subscription.
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions`;
+      const repeated = await Promise.all([subscribe(assignment, "race-same"), subscribe(assignment, "race-same")]);
+      assert.deepEqual(repeated.map((response) => response.status), [201, 201]);
+      const [left, right] = await Promise.all(repeated.map((response) => response.json()));
+      assert.deepEqual(left, right);
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions`;
+      const racing = await Promise.all(Array.from({ length: 6 }, (_, index) => subscribe(assignment, "race-" + index)));
+      assert.deepEqual(racing.map((response) => response.status).sort(), [201, 409, 409, 409, 409, 409]);
+      assert.equal(Number((await fixtureAdmin.$queryRaw`SELECT count(*) AS n FROM public.subscriptions`)[0].n), 1);
     } finally {
       await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
       await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions`;
