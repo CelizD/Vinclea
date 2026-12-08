@@ -468,7 +468,39 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await register({...registration, name:"Other"}, "onboard")).status, 409);
   assert.equal((await register(registration, "new-key")).status, 409);
   assert.equal((await accept(created.invitationId, elevatedCookie)).status, 403);
+  const manage = (id, action, key, session = elevatedCookie, origin = trustedOrigin, body = {}) =>
+    fetch(base + "/api/v1/platform/invitations/" + id + "/" + action, { method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body) });
+  assert.equal((await manage(created.invitationId,"revoke","bad-origin",elevatedCookie,"https://evil.invalid")).status,403);
+  assert.equal((await manage(created.invitationId,"reissue","bad-body",elevatedCookie,trustedOrigin,{email:"other@example.invalid"})).status,422);
+  assert.equal((await manage(created.invitationId,"invalid","bad-action")).status,422);
+  assert.equal((await manage(fixture(999),"reissue","missing")).status,404);
+  const rotations = await Promise.all([manage(created.invitationId,"reissue","rotate"),manage(created.invitationId,"reissue","rotate")]);
+  assert.deepEqual(rotations.map(r=>r.status),[200,200]);
+  const [rotated, rotationReplay] = await Promise.all(rotations.map(r=>r.json()));
+  assert.deepEqual(rotated,rotationReplay);
+  assert.notEqual(rotated.invitationId,created.invitationId);
+  assert.equal(rotated.previousInvitationId,created.invitationId);
+  assert.equal(rotated.status,"PENDING");
+  assert.equal((await manage(created.invitationId,"reissue","another-rotation")).status,409);
+  assert.equal((await manage(rotated.invitationId,"revoke","rotate")).status,409);
+  const revoked = await manage(rotated.invitationId,"revoke","revoke");
+  assert.equal(revoked.status,200);
+  const revokedResult = await revoked.json();
+  assert.equal(revokedResult.status,"REVOKED");
+  assert.deepEqual(await (await manage(rotated.invitationId,"revoke","revoke")).json(),revokedResult);
+  assert.equal((await manage(rotated.invitationId,"revoke","different-key")).status,409);
+  subject = "new-invited-ci";
+  email = registration.administratorEmail;
+  emailVerified = true;
+  amr = ["pwd","otp"];
+  assert.equal((await callback("valid-code", await start())).status,401);
+  const reissued = await manage(rotated.invitationId,"reissue","after-revoke");
+  assert.equal(reissued.status,200);
+  const currentInvitation = (await reissued.json()).invitationId;
+  assert.notEqual(currentInvitation,rotated.invitationId);
+  assert.deepEqual(await (await register(registration,"onboard")).json(),created);
   await fixtureAdmin.$executeRaw`DELETE FROM public.platform_onboarding_managers WHERE user_id=${fixture(1)}::uuid`;
+  assert.equal((await manage(currentInvitation,"revoke","no-permission")).status,403);
   assert.equal((await register(registration, "onboard")).status, 403);
   subject = "new-invited-ci";
   email = registration.administratorEmail;
@@ -491,7 +523,9 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   assert.equal((await readCampus(2,4,invitedCookie)).status,404);
   const before = await fixtureAdmin.$queryRaw`SELECT status::text FROM public.tenants WHERE id=${created.institution.id}::uuid`;
   assert.deepEqual(before,[{status:"INVITED"}]);
-  const accepted = await Promise.all([accept(created.invitationId, invitedCookie), accept(created.invitationId, invitedCookie)]);
+  assert.equal((await accept(created.invitationId, invitedCookie)).status,409);
+  assert.equal((await accept(rotated.invitationId, invitedCookie)).status,409);
+  const accepted = await Promise.all([accept(currentInvitation, invitedCookie), accept(currentInvitation, invitedCookie)]);
   assert.deepEqual(accepted.map(r=>r.status).sort(),[200,409]);
   assert.equal((await accepted.find(r=>r.status===200).json()).status,"ACTIVE");
   const audit = await fixtureAdmin.$queryRaw`
@@ -499,8 +533,13 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     FROM public.institution_invitations i JOIN public.memberships m ON m.tenant_id=i.tenant_id AND m.user_id=i.accepted_by
     JOIN public.membership_roles mr ON mr.tenant_id=m.tenant_id AND mr.membership_id=m.id
     JOIN public.roles r ON r.tenant_id=mr.tenant_id AND r.id=mr.role_id
-    WHERE i.id=${created.invitationId}::uuid
+    WHERE i.id=${currentInvitation}::uuid
   `;
   assert.deepEqual(audit,[{accepted:true,status:"ACTIVE",key:"institution-admin",mfa:true}]);
+  await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
+  assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
+  assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
+  const actions = await fixtureAdmin.$queryRaw`SELECT action FROM public.institution_invitation_actions WHERE actor_id=${fixture(1)}::uuid ORDER BY action`;
+  assert.deepEqual(actions,[{action:"reissue"},{action:"reissue"},{action:"revoke"}]);
   assert.equal((await readCampus(2,4,invitedCookie)).status,404);
 });

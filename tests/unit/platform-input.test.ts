@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion, parseNewSubscription, parseAuditCursor,
-  parseOnboarding, parsePage, parseStatusChange, PlatformInputError,
+  parseOnboarding, parseInvitationAction, parsePage, parseStatusChange, PlatformInputError,
 } from "../../apps/api/src/platform/input";
 
 describe("F03 platform input", () => {
@@ -89,5 +89,18 @@ describe("F03 platform input", () => {
       "2026-13-08T12:00:00.000Z|x", "2026-02-30T12:00:00.000Z|x", "2026-12-08T12:00:00.123Z|a\nb",
       "2026-12-08T12:00:00.123Z|" + "x".repeat(301), 5])
       expect(() => parseAuditCursor(bad)).toThrow(PlatformInputError);
+  });
+});
+
+describe("Invitation lifecycle input", () => {
+  it("allows only revoke and reissue with no editable fields", () => {
+    expect(parseInvitationAction("reissue", {})).toBe("reissue");
+    expect(parseInvitationAction("revoke")).toBe("revoke");
+    for (const action of ["accept", "delete", null, 1]) {
+      expect(() => parseInvitationAction(action)).toThrow(PlatformInputError);
+    }
+    for (const body of [{ email: "another@example.test" }, [], null]) {
+      expect(() => parseInvitationAction("reissue", body)).toThrow(PlatformInputError);
+    }
   });
 });

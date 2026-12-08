@@ -132,6 +132,7 @@ DO $onboarding_privileges$
 BEGIN
   IF has_function_privilege(current_user,'public.onboard_institution(text,text,text,text,text,text)','EXECUTE')
     OR has_function_privilege(current_user,'public.accept_institution_invitation(text,uuid)','EXECUTE')
+    OR has_function_privilege(current_user,'public.manage_institution_invitation(text,uuid,text,text)','EXECUTE')
     OR has_table_privilege(current_user,'public.institution_invitations','SELECT') THEN
     RAISE EXCEPTION 'Runtime can access onboarding';
   END IF;
@@ -168,6 +169,26 @@ BEGIN
   IF public.enroll_invited_identity('https://id.example.invalid','attacker','invite@example.invalid') IS NOT NULL THEN
     RAISE EXCEPTION 'Existing account linked by email'; END IF;
 END $expired$;
+DO $lifecycle$
+DECLARE original uuid := current_setting('vinclea.test_invite_id')::uuid; result jsonb; renewed uuid;
+BEGIN
+  IF has_table_privilege(current_user,'public.institution_invitation_actions','INSERT')
+    OR has_column_privilege(current_user,'public.institution_invitations','revoked_at','UPDATE')
+  THEN RAISE EXCEPTION 'Auth has direct lifecycle write privileges'; END IF;
+  IF public.manage_institution_invitation(repeat('c',64),original,'reissue','rotate')->>'outcome' <> 'forbidden'
+    OR public.manage_institution_invitation(repeat('d',64),original,'revoke','revoke')->>'outcome' <> 'forbidden'
+  THEN RAISE EXCEPTION 'Lifecycle authorization failed'; END IF;
+  result := public.manage_institution_invitation(repeat('b',64),original,'reissue','rotate');
+  renewed := (result->>'invitationId')::uuid;
+  IF result->>'outcome' IS DISTINCT FROM 'ok' OR renewed IS NULL OR renewed=original THEN
+    RAISE EXCEPTION 'Expired invitation not replaced: %',result; END IF;
+  IF public.accept_institution_invitation(repeat('d',64),original)->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Replaced invitation accepted'; END IF;
+  IF public.manage_institution_invitation(repeat('b',64),renewed,'revoke','cancel')->>'outcome' <> 'ok' THEN
+    RAISE EXCEPTION 'Revocation failed'; END IF;
+  IF public.accept_institution_invitation(repeat('d',64),renewed)->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Revoked invitation accepted'; END IF;
+END $lifecycle$;
 RESET ROLE;
 -- Plan version publication (F03): permission, MFA, validation, versioning, idempotency.
 INSERT INTO public.users(id,email_normalized,status) VALUES ('00000000-0000-4000-8000-000000000035','plan-outsider@example.invalid','ACTIVE');
