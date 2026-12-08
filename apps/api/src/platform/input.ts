@@ -26,6 +26,12 @@ function nonblank(value: unknown, field: string): string {
   return value;
 }
 
+function boundedText(value: unknown, field: string, max: number): string {
+  const text = nonblank(value, field);
+  if (text.length > max || [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) fail(field);
+  return text;
+}
+
 export function parsePage(cursor: unknown, limit: unknown) {
   const normalizedCursor = cursor === undefined ? undefined : nonblank(cursor, "cursor");
   const count = limit === undefined ? 25 :
@@ -74,15 +80,50 @@ export function parseStatusChange(value: unknown): { status: InstitutionStatus }
   return { status };
 }
 
+function isoDate(value: unknown, field: string): string {
+  const text = nonblank(value, field);
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text)) fail(field);
+  const parsed = new Date(text + "T00:00:00Z");
+  // Reject impossible calendar dates (2026-02-30) and years outside the database range.
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text
+      || text < "2000-01-01" || text > "2200-12-31") fail(field);
+  return text;
+}
+
+/** Manual assignment of a plan version; the initial status is chosen by the server, never the client. */
+export function parseNewSubscription(value: unknown) {
+  const input = record(value, ["institutionId", "planVersionId", "periodStart", "periodEnd"]);
+  const institutionId = parseInstitutionId(input.institutionId);
+  const planVersionId = parseInstitutionId(input.planVersionId);
+  const periodStart = isoDate(input.periodStart, "periodStart");
+  const periodEnd = isoDate(input.periodEnd, "periodEnd");
+  if (periodEnd <= periodStart) fail("periodEnd");
+  return { institutionId, planVersionId, periodStart, periodEnd };
+}
+
+/** Audit cursors are opaque to clients: "<UTC millisecond timestamp>|<event id>" as issued by the server. */
+export function parseAuditCursor(value: unknown): { at: string; id: string } | undefined {
+  if (value === undefined) return undefined;
+  const text = nonblank(value, "cursor");
+  const separator = text.indexOf("|");
+  const at = text.slice(0, separator), id = text.slice(separator + 1);
+  if (separator < 0 || text.length > 400 || id.length === 0 || id.length > 300
+      || [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+      || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(at)
+      || Number.isNaN(new Date(at).getTime()) || new Date(at).toISOString() !== at) fail("cursor");
+  return { at, id };
+}
+
 export function parseNewPlanVersion(value: unknown) {
   const input = record(value, ["key", "name", "entitlements"]);
-  const key = nonblank(input.key, "key");
-  const name = nonblank(input.name, "name");
+  const key = boundedText(input.key, "key", 100);
+  const name = boundedText(input.name, "name", 200);
+  if (input.entitlements instanceof Array && input.entitlements.length > 100) fail("entitlements");
   if (!Array.isArray(input.entitlements)) fail("entitlements");
   const seen = new Set<string>();
   const entitlements = (input.entitlements as unknown[]).map((value) => {
     const entry = record(value, ["key", "limit"]);
-    const key = nonblank(entry.key, "entitlements.key");
+    const key = boundedText(entry.key, "entitlements.key", 100);
     if (seen.has(key)) fail("entitlements.key");
     seen.add(key);
     const limit = entry.limit;

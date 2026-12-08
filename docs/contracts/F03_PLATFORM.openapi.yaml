@@ -158,6 +158,11 @@ paths:
     post:
       operationId: createPlanVersion
       summary: Create an immutable version of plan rights.
+      description: >
+        Requires an active MFA session, a trusted browser origin and the independent
+        platform_plan_managers permission. The platform assigns the next version for the
+        plan key; earlier versions are never modified. Repeating the same Idempotency-Key
+        with the same data returns the original version; different data returns 409.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -176,6 +181,77 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions:
+    get:
+      operationId: listSubscriptions
+      summary: List institution subscriptions for a platform administrator.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Page of subscriptions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+    post:
+      operationId: assignSubscription
+      summary: Manually assign a plan version to an institution (initial status pending_activation).
+      description: >
+        Requires an active MFA session, a trusted browser origin and the independent
+        platform_subscription_managers permission. The server sets the initial status to
+        pending_activation; the client cannot choose it. An institution has at most one current
+        (not cancelled) subscription: a second one returns 409. Repeating the same Idempotency-Key
+        with the same data returns the original subscription; different data returns 409.
+        Period dates are calendar dates without a time zone because the billing zone is pending
+        approval. Payment, renewal, grace and proration belong to F11.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSubscription"
+      responses:
+        "201":
+          description: Subscription created, or the original result of a repeated request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: List privileged platform activity, newest first.
+      description: >
+        Requires an active MFA session and the independent platform_audit_readers permission.
+        Returns applied actions and denied attempts. It never exposes idempotency keys, e-mail
+        addresses, request bodies or results. nextCursor is opaque: pass it back unchanged.
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 400 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Page of audit events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/InvalidInput" }
 components:
   securitySchemes:
@@ -226,20 +302,22 @@ components:
       additionalProperties: false
       required: [key, limit]
       properties:
-        key: { type: string, minLength: 1 }
+        key: { type: string, minLength: 1, maxLength: 100 }
         limit:
           type: [integer, "null"]
           minimum: 0
+          maximum: 2147483647
           description: Null represents a right without a numerical limit.
     NewPlanVersion:
       type: object
       additionalProperties: false
       required: [key, name, entitlements]
       properties:
-        key: { type: string, minLength: 1 }
-        name: { type: string, minLength: 1 }
+        key: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, maxLength: 200 }
         entitlements:
           type: array
+          maxItems: 100
           items: { $ref: "#/components/schemas/Entitlement" }
     PlanVersion:
       type: object
@@ -268,6 +346,61 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/PlanVersion" }
+        nextCursor: { type: [string, "null"] }
+    SubscriptionStatus:
+      type: string
+      description: Candidate list from SUBSCRIPTION_ENGINE.md; assignment only creates pending_activation.
+      enum: [trial, pending_activation, active, past_due, grace, suspended, cancelled]
+    NewSubscription:
+      type: object
+      additionalProperties: false
+      required: [institutionId, planVersionId, periodStart, periodEnd]
+      properties:
+        institutionId: { type: string, format: uuid }
+        planVersionId: { type: string, format: uuid }
+        periodStart: { type: string, format: date, description: "2000-01-01 to 2200-12-31." }
+        periodEnd: { type: string, format: date, description: Must be after periodStart. }
+    Subscription:
+      type: object
+      additionalProperties: false
+      required: [id, institutionId, planVersionId, status, periodStart, periodEnd]
+      properties:
+        id: { type: string, format: uuid }
+        institutionId: { type: string, format: uuid }
+        planVersionId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/SubscriptionStatus" }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+    SubscriptionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Subscription" }
+        nextCursor: { type: [string, "null"] }
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, occurredAt, actorUserId, operation, outcome, targetId]
+      properties:
+        id: { type: string }
+        occurredAt: { type: string, format: date-time }
+        actorUserId: { type: string, format: uuid }
+        operation:
+          type: string
+          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read]
+        outcome:
+          type: string
+          description: applied, or denied:permission, denied:mfa_required, denied:origin.
+        targetId: { type: [string, "null"], format: uuid }
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
         nextCursor: { type: [string, "null"] }
   responses:
     Unauthenticated:

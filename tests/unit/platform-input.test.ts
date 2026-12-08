@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion,
+  parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion, parseNewSubscription, parseAuditCursor,
   parseOnboarding, parsePage, parseStatusChange, PlatformInputError,
 } from "../../apps/api/src/platform/input";
 
@@ -53,5 +53,41 @@ describe("F03 platform input", () => {
       expect(() => parseNewPlanVersion({ ...plan, entitlements: [{ key: "campuses", limit }] })).toThrow(PlatformInputError);
     expect(() => parseNewPlanVersion({ ...plan, entitlements: [plan.entitlements[0], plan.entitlements[0]] })).toThrow(PlatformInputError);
     expect(() => parseNewPlanVersion({ ...plan, version: 3 })).toThrow(PlatformInputError);
+    for (const bad of ["x".repeat(101), "a\nb", "a\u0000b", "  "])
+      expect(() => parseNewPlanVersion({ ...plan, key: bad })).toThrow(PlatformInputError);
+    expect(() => parseNewPlanVersion({ ...plan, name: "x".repeat(201) })).toThrow(PlatformInputError);
+    expect(() => parseNewPlanVersion({ ...plan, entitlements: [{ key: "a\tb", limit: 1 }] })).toThrow(PlatformInputError);
+    const many = Array.from({ length: 101 }, (_, index) => ({ key: `k${index}`, limit: 1 }));
+    expect(() => parseNewPlanVersion({ ...plan, entitlements: many })).toThrow(PlatformInputError);
+    expect(parseNewPlanVersion({ ...plan, entitlements: many.slice(0, 100) }).entitlements).toHaveLength(100);
+  });
+
+  it("validates manual subscription assignment", () => {
+    const id = "00000000-0000-4000-8000-000000000041";
+    const plan = "00000000-0000-4000-8000-000000000031";
+    const valid = { institutionId: id, planVersionId: plan, periodStart: "2027-01-01", periodEnd: "2027-02-01" };
+    expect(parseNewSubscription(valid)).toEqual(valid);
+    // Status is chosen by the server; unknown and missing fields are rejected.
+    expect(() => parseNewSubscription({ ...valid, status: "active" })).toThrow(PlatformInputError);
+    expect(() => parseNewSubscription({ ...valid, periodEnd: undefined })).toThrow(PlatformInputError);
+    for (const periodStart of ["2027-02-30", "2027-1-01", "2027-01-01T00:00:00Z", "1999-12-31", "2201-01-01", 20270101])
+      expect(() => parseNewSubscription({ ...valid, periodStart })).toThrow(PlatformInputError);
+    for (const periodEnd of ["2027-01-01", "2026-12-31"])
+      expect(() => parseNewSubscription({ ...valid, periodEnd })).toThrow(PlatformInputError);
+    for (const bad of ["not-a-uuid", "", 5])
+      expect(() => parseNewSubscription({ ...valid, institutionId: bad })).toThrow(PlatformInputError);
+    expect(() => parseNewSubscription({ ...valid, planVersionId: "x" })).toThrow(PlatformInputError);
+    expect(parseNewSubscription({ ...valid, periodStart: "2028-02-29", periodEnd: "2028-03-29" }).periodStart).toBe("2028-02-29");
+    expect(() => parseNewSubscription({ ...valid, periodStart: "2027-02-29", periodEnd: "2027-03-29" })).toThrow(PlatformInputError);
+  });
+
+  it("validates opaque audit cursors", () => {
+    const id = "plan.publish:00000000-0000-4000-8000-000000000033:" + "a".repeat(64);
+    expect(parseAuditCursor(undefined)).toBeUndefined();
+    expect(parseAuditCursor("2026-12-08T12:00:00.123Z|" + id)).toEqual({ at: "2026-12-08T12:00:00.123Z", id });
+    for (const bad of ["", "   ", "2026-12-08T12:00:00.123Z", "2026-12-08T12:00:00.123Z|", "2026-12-08|x", "2026-12-08T12:00:00Z|x",
+      "2026-13-08T12:00:00.000Z|x", "2026-02-30T12:00:00.000Z|x", "2026-12-08T12:00:00.123Z|a\nb",
+      "2026-12-08T12:00:00.123Z|" + "x".repeat(301), 5])
+      expect(() => parseAuditCursor(bad)).toThrow(PlatformInputError);
   });
 });

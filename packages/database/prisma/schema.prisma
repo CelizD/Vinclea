@@ -33,6 +33,12 @@ model User {
   invitationsAccepted InstitutionInvitation[] @relation("InvitationAcceptor")
   platformStatusManager PlatformStatusManager?
   platformStatusChanges PlatformStatusChange[]
+  platformPlanManager PlatformPlanManager?
+  platformPlanCreations PlatformPlanCreation[]
+  platformDenials PlatformDenial[]
+  platformSubscriptionManager PlatformSubscriptionManager?
+  platformSubscriptionCreations PlatformSubscriptionCreation[]
+  platformAuditReader PlatformAuditReader?
   @@map("users")
 }
 model Tenant {
@@ -50,6 +56,7 @@ model Tenant {
   institutionInvitation InstitutionInvitation?
   platformEdits PlatformInstitutionEdit[]
   platformStatusChanges PlatformStatusChange[]
+  subscriptions Subscription[]
   @@map("tenants")
 }
 model Membership {
@@ -178,6 +185,8 @@ model PlanVersion {
   name String
   version Int
   entitlements PlanEntitlement[]
+  creations PlatformPlanCreation[]
+  subscriptions Subscription[]
   @@unique([key, version])
   @@map("plan_versions")
 }
@@ -388,4 +397,76 @@ model InstitutionInvitation {
   @@unique([createdBy, idempotencyKey])
   @@index([administratorEmail], map: "institution_invitations_email_idx")
   @@map("institution_invitations")
+}
+
+model PlatformPlanManager {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_plan_managers")
+}
+
+model PlatformPlanCreation {
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  planVersionId String @map("plan_version_id") @db.Uuid
+  request Json
+  result Json
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  @@id([actorUserId, idempotencyKey])
+  @@map("platform_plan_creations")
+}
+
+model PlatformDenial {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorUserId String @map("actor_user_id") @db.Uuid
+  operation String
+  targetId String? @map("target_id") @db.Uuid
+  reason String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  @@index([actorUserId, occurredAt])
+  @@map("platform_denials")
+}
+
+// One current (not cancelled) subscription per tenant is enforced by a partial unique index in SQL.
+model Subscription {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  planVersionId String @map("plan_version_id") @db.Uuid
+  status String
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd DateTime @map("period_end") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  creations PlatformSubscriptionCreation[]
+  @@index([planVersionId])
+  @@map("subscriptions")
+}
+
+model PlatformSubscriptionManager {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_subscription_managers")
+}
+
+model PlatformSubscriptionCreation {
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  subscriptionId String @map("subscription_id") @db.Uuid
+  request Json
+  result Json
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  @@id([actorUserId, idempotencyKey])
+  @@map("platform_subscription_creations")
+}
+
+model PlatformAuditReader {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_audit_readers")
 }

@@ -63,12 +63,29 @@ export function createSessionStore(client: PrismaClient) {
 }
 
 export { findAuthorizedCampus } from "./campus-access";
+export { resolveTenantEntitlement, type EntitlementDecision } from "./entitlements";
 export { createOidcTransactionStore } from "./oidc-transactions";
 
 /** Only the auth client may invoke this session-bound read capability. */
 export async function readPlatformCatalog(client: PrismaClient, digest: string, catalog: "tenants" | "plans", cursor: string | null, limit: number) {
   const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_catalog(${digest}, ${catalog}, ${cursor}::uuid, ${limit}::integer) AS page`;
   return rows[0]?.page ?? null;
+}
+
+export async function readPlatformSubscriptions(client: PrismaClient, digest: string, cursor: string | null, limit: number) {
+  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_subscriptions(${digest}, ${cursor}::uuid, ${limit}::integer) AS page`;
+  return rows[0]?.page ?? null;
+}
+
+/** The cursor is the opaque "<UTC timestamp>|<event id>" value returned by the previous page. */
+export async function readPlatformAudit(client: PrismaClient, digest: string, cursor: { at: string; id: string } | null, limit: number) {
+  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_audit(${digest}, ${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}, ${limit}::integer) AS page`;
+  return rows[0]?.page ?? null;
+}
+
+export async function createPlatformSubscription(client: PrismaClient, digest: string, input: { institutionId: string; planVersionId: string; periodStart: string; periodEnd: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; subscription?: Prisma.JsonValue } }>>`SELECT public.create_platform_subscription(${digest}, ${input.institutionId}::uuid, ${input.planVersionId}::uuid, ${input.periodStart}::date, ${input.periodEnd}::date, ${requestKey}) AS result`;
+  return rows[0]?.result;
 }
 
 export async function editPlatformInstitution(client: PrismaClient, digest: string, id: string, name: string, requestKey: string) {
@@ -79,6 +96,19 @@ export async function editPlatformInstitution(client: PrismaClient, digest: stri
 export async function changePlatformInstitutionStatus(client: PrismaClient, digest: string, id: string, status: "ACTIVE" | "SUSPENDED", requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: string; institution?: Prisma.JsonValue } }>>`SELECT public.change_platform_institution_status(${digest}, ${id}::uuid, ${status}, ${requestKey}) AS result`;
   return rows[0]?.result;
+}
+
+export async function createPlatformPlanVersion(client: PrismaClient, digest: string, plan: {key: string; name: string; entitlements: Array<{key: string; limit: number | null}>}, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; plan?: Prisma.JsonValue } }>>`SELECT public.create_platform_plan_version(${digest}, ${plan.key}, ${plan.name}, ${JSON.stringify(plan.entitlements)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "audit.read";
+
+/** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
+export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {
+  const rows = await client.$queryRaw<Array<{ recorded: boolean }>>`SELECT public.record_platform_denial(${digest}, ${operation}, ${target}::uuid, ${reason}) AS recorded`;
+  return rows[0]?.recorded === true;
 }
 
 export async function onboardInstitution(client: PrismaClient, digest: string, input: {slug: string; name: string; timezone: string; administratorEmail: string}, key: string) {
