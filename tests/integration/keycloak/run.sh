@@ -28,5 +28,9 @@ if ! curl --silent --show-error --fail --cacert "$fixture_tls_dir/cert.pem" \
   docker logs "$fixture_provider"
   exit 1
 fi
+node --test tests/integration/keycloak/operations.test.mjs
+NODE_EXTRA_CA_CERTS="$fixture_tls_dir/cert.pem" OIDC_ISSUER="https://localhost:18443/realms/vinclea-ci" \
+  node scripts/keycloak-operations.mjs check
+
 NODE_EXTRA_CA_CERTS="$fixture_tls_dir/cert.pem" CI_TLS_CERT="$fixture_tls_dir/cert.pem" \
   CI_TLS_KEY="$fixture_tls_dir/key.pem" node --test tests/integration/keycloak/browser.test.mjs
