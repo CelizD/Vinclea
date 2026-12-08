@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
@@ -14,7 +14,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -70,6 +70,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       readPlatformCatalog(authClient, sessionDigest(secret), catalog, cursor, limit),
     editInstitution: (secret: string, id: string, name: string, requestKey: string) =>
       editPlatformInstitution(authClient, sessionDigest(secret), id, name, requestKey),
+    changeInstitutionStatus: (secret: string, id: string, status: "ACTIVE" | "SUSPENDED", requestKey: string) =>
+      changePlatformInstitutionStatus(authClient, sessionDigest(secret), id, status, requestKey),
     async onModuleDestroy() {
       await Promise.all([authClient.$disconnect(), runtimeClient.$disconnect()]);
     },
@@ -224,6 +226,42 @@ export class PlatformCatalogController {
       throw error;
     }
     const result = await this.auth.editInstitution(secret, target, name, key)
+      .catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": throw new ForbiddenException();
+      case "missing": throw new NotFoundException();
+      case "conflict": throw new ConflictException();
+      case "invalid": throw new UnprocessableEntityException();
+      case "ok": return result.institution;
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
+  @Patch("tenants/:id/status")
+  @Header("Cache-Control", "private, no-store")
+  async changeStatus(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Headers("idempotency-key") requestKey: unknown,
+    @Param("id") id: unknown,
+    @Body() body: unknown,
+  ) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) throw new ForbiddenException();
+    let target: string, key: string, status: "ACTIVE" | "SUSPENDED";
+    try {
+      target = parseInstitutionId(id);
+      key = parseIdempotencyKey(requestKey);
+      const requested = parseStatusChange(body).status;
+      if (requested === "INVITED") throw new PlatformInputError("status");
+      status = requested;
+    } catch (error) {
+      if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
+      throw error;
+    }
+    const result = await this.auth.changeInstitutionStatus(secret, target, status, key)
       .catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
       case "forbidden": throw new ForbiddenException();

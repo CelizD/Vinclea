@@ -82,7 +82,7 @@ paths:
   /platform/tenants/{id}/status:
     patch:
       operationId: changeInstitutionStatus
-      summary: Change institution status and audit the authorized transition.
+      summary: Suspend or reactivate an existing institution and audit the authorized transition.
       parameters:
         - name: id
           in: path
@@ -99,7 +99,9 @@ paths:
               required: [status]
               properties:
                 status:
-                  $ref: "#/components/schemas/InstitutionStatus"
+                  type: string
+                  enum: [ACTIVE, SUSPENDED]
+                  description: INVITED activation requires a separate verified onboarding flow.
       responses:
         "200":
           description: Institution after the status change.
