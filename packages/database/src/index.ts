@@ -76,6 +76,12 @@ export async function readPlatformSubscriptions(client: PrismaClient, digest: st
   return rows[0]?.page ?? null;
 }
 
+/** The cursor is the opaque "<UTC timestamp>|<event id>" value returned by the previous page. */
+export async function readPlatformAudit(client: PrismaClient, digest: string, cursor: { at: string; id: string } | null, limit: number) {
+  const rows = await client.$queryRaw<Array<{ page: Prisma.JsonValue | null }>>`SELECT public.read_platform_audit(${digest}, ${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}, ${limit}::integer) AS page`;
+  return rows[0]?.page ?? null;
+}
+
 export async function createPlatformSubscription(client: PrismaClient, digest: string, input: { institutionId: string; planVersionId: string; periodStart: string; periodEnd: string }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: string; subscription?: Prisma.JsonValue } }>>`SELECT public.create_platform_subscription(${digest}, ${input.institutionId}::uuid, ${input.planVersionId}::uuid, ${input.periodStart}::date, ${input.periodEnd}::date, ${requestKey}) AS result`;
   return rows[0]?.result;
@@ -96,7 +102,7 @@ export async function createPlatformPlanVersion(client: PrismaClient, digest: st
   return rows[0]?.result;
 }
 
-export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read";
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "audit.read";
 
 /** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
 export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {

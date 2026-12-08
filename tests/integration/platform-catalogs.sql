@@ -423,4 +423,79 @@ BEGIN
     RAISE EXCEPTION 'Revoked session used subscriptions'; END IF;
 END $sub_revoked$;
 RESET ROLE;
+-- Audit read (F03): independent grant, MFA, no sensitive data, complete keyset pagination.
+UPDATE public.browser_sessions SET revoked_at = NULL WHERE digest = repeat('b',64);
+SET LOCAL ROLE vinclea_runtime;
+DO $audit_runtime$
+BEGIN
+  IF has_function_privilege(current_user,'public.read_platform_audit(text,timestamptz,text,integer)','EXECUTE')
+    OR has_table_privilege(current_user,'public.platform_audit_readers','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can read the platform audit'; END IF;
+END $audit_runtime$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $audit_denied$
+BEGIN
+  IF has_table_privilege(current_user,'public.platform_audit_readers','INSERT')
+    OR has_table_privilege(current_user,'public.platform_plan_creations','SELECT')
+    OR has_table_privilege(current_user,'public.platform_denials','SELECT') THEN
+    RAISE EXCEPTION 'Auth role can read audit sources directly'; END IF;
+  -- A catalog reader or subscription manager is not an audit reader; neither is a non-MFA or unknown session.
+  IF public.read_platform_audit(repeat('b',64),NULL,NULL,10) IS NOT NULL
+    OR public.read_platform_audit(repeat('c',64),NULL,NULL,10) IS NOT NULL
+    OR public.read_platform_audit(repeat('e',64),NULL,NULL,10) IS NOT NULL
+    OR public.read_platform_audit(repeat('a',64),NULL,NULL,10) IS NOT NULL THEN
+    RAISE EXCEPTION 'Audit readable without grant'; END IF;
+  IF NOT public.record_platform_denial(repeat('e',64),'audit.read',NULL,'permission') THEN
+    RAISE EXCEPTION 'Audit read denial not recorded'; END IF;
+END $audit_denied$;
+RESET ROLE;
+INSERT INTO public.platform_audit_readers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+SET LOCAL ROLE vinclea_auth;
+DO $audit_read$
+DECLARE everything jsonb; page jsonb; seen text[] := '{}'; whole text[]; cursor_text text; at_value timestamptz; id_value text; total integer;
+BEGIN
+  IF public.read_platform_audit(repeat('c',64),NULL,NULL,10) IS NOT NULL THEN
+    RAISE EXCEPTION 'Non-MFA session read the audit'; END IF;
+  BEGIN PERFORM public.read_platform_audit(repeat('b',64),NULL,NULL,101); RAISE EXCEPTION 'Oversized page accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  BEGIN PERFORM public.read_platform_audit(repeat('b',64),now(),NULL,10); RAISE EXCEPTION 'Half cursor accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  everything := public.read_platform_audit(repeat('b',64),NULL,NULL,100);
+  total := jsonb_array_length(everything->'items');
+  IF total < 6 OR everything->>'nextCursor' IS NOT NULL THEN RAISE EXCEPTION 'Unexpected audit %', everything; END IF;
+  -- Applied actions and denials both appear; sensitive values never do.
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'plan.publish' AND i->>'outcome' = 'applied')
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'subscription.create' AND i->>'outcome' = 'applied')
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'institution.onboard' AND i->>'outcome' = 'applied')
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'outcome' = 'denied:permission')
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'audit.read') THEN
+    RAISE EXCEPTION 'Audit is missing expected events: %', everything; END IF;
+  IF everything::text LIKE '%invite@example.invalid%' OR everything::text ~ '"id": "[a-z.]+:[0-9a-f-]{36}:(k1|s1|k2|s2|s3)"' THEN
+    RAISE EXCEPTION 'Audit leaks e-mail or idempotency keys'; END IF;
+  SELECT array_agg(i->>'id' ORDER BY ord) INTO whole FROM jsonb_array_elements(everything->'items') WITH ORDINALITY AS t(i, ord);
+  IF (SELECT count(DISTINCT x) FROM unnest(whole) x) <> total THEN RAISE EXCEPTION 'Duplicate event ids'; END IF;
+  IF EXISTS (SELECT 1 FROM (SELECT i->>'occurredAt' AS at, lag(i->>'occurredAt') OVER (ORDER BY ord) AS previous
+      FROM jsonb_array_elements(everything->'items') WITH ORDINALITY AS t(i, ord)) x WHERE previous IS NOT NULL AND at > previous) THEN
+    RAISE EXCEPTION 'Audit is not newest first'; END IF;
+  -- Walk the whole log two events at a time: same events, same order, no duplicates or gaps.
+  at_value := NULL; id_value := NULL;
+  LOOP
+    page := public.read_platform_audit(repeat('b',64),at_value,id_value,2);
+    seen := seen || ARRAY(SELECT i->>'id' FROM jsonb_array_elements(page->'items') WITH ORDINALITY AS t(i, ord) ORDER BY ord);
+    cursor_text := page->>'nextCursor';
+    EXIT WHEN cursor_text IS NULL;
+    at_value := split_part(cursor_text, '|', 1)::timestamptz;
+    id_value := substr(cursor_text, position('|' in cursor_text) + 1);
+  END LOOP;
+  IF seen IS DISTINCT FROM whole THEN RAISE EXCEPTION 'Paginated audit differs: % vs %', seen, whole; END IF;
+END $audit_read$;
+RESET ROLE;
+UPDATE public.browser_sessions SET revoked_at = now() WHERE digest = repeat('b',64);
+SET LOCAL ROLE vinclea_auth;
+DO $audit_revoked$
+BEGIN
+  IF public.read_platform_audit(repeat('b',64),NULL,NULL,10) IS NOT NULL THEN RAISE EXCEPTION 'Revoked session read the audit'; END IF;
+END $audit_revoked$;
+RESET ROLE;
 ROLLBACK;

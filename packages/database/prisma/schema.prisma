@@ -38,6 +38,7 @@ model User {
   platformDenials PlatformDenial[]
   platformSubscriptionManager PlatformSubscriptionManager?
   platformSubscriptionCreations PlatformSubscriptionCreation[]
+  platformAuditReader PlatformAuditReader?
   @@map("users")
 }
 model Tenant {
@@ -462,4 +463,10 @@ model PlatformSubscriptionCreation {
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   @@id([actorUserId, idempotencyKey])
   @@map("platform_subscription_creations")
+}
+
+model PlatformAuditReader {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_audit_readers")
 }

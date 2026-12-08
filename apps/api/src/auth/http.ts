@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -81,6 +81,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       catalog === "subscriptions"
         ? readPlatformSubscriptions(authClient, sessionDigest(secret), cursor, limit)
         : readPlatformCatalog(authClient, sessionDigest(secret), catalog, cursor, limit),
+    readAudit: (secret: string, cursor: { at: string; id: string } | null, limit: number) =>
+      readPlatformAudit(authClient, sessionDigest(secret), cursor, limit),
     createSubscription: (secret: string, input: ReturnType<typeof parseNewSubscription>, requestKey: string) =>
       createPlatformSubscription(authClient, sessionDigest(secret), input, requestKey),
     editInstitution: (secret: string, id: string, name: string, requestKey: string) =>
@@ -350,6 +352,19 @@ export class PlatformCatalogController {
       case "ok": return result.plan;
       default: throw new ServiceUnavailableException();
     }
+  }
+
+  @Get("audit-events")
+  @Header("Cache-Control", "private, no-store")
+  async auditEvents(@Headers("cookie") cookie: string | undefined, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let at: ReturnType<typeof parseAuditCursor>, size: number;
+    try { at = parseAuditCursor(cursor); size = parsePage(undefined, limit).limit; }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await this.auth.readAudit(secret, at ?? null, size).catch(() => { throw new ServiceUnavailableException(); });
+    if (!result) return this.deny(secret, "audit.read", null, "permission");
+    return result;
   }
 
   @Post("subscriptions")

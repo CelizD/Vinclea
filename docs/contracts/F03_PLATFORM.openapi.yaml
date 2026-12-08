@@ -230,6 +230,29 @@ paths:
         "404": { $ref: "#/components/responses/Missing" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: List privileged platform activity, newest first.
+      description: >
+        Requires an active MFA session and the independent platform_audit_readers permission.
+        Returns applied actions and denied attempts. It never exposes idempotency keys, e-mail
+        addresses, request bodies or results. nextCursor is opaque: pass it back unchanged.
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 400 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Page of audit events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
 components:
   securitySchemes:
     BrowserSession:
@@ -355,6 +378,29 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/Subscription" }
+        nextCursor: { type: [string, "null"] }
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, occurredAt, actorUserId, operation, outcome, targetId]
+      properties:
+        id: { type: string }
+        occurredAt: { type: string, format: date-time }
+        actorUserId: { type: string, format: uuid }
+        operation:
+          type: string
+          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read]
+        outcome:
+          type: string
+          description: applied, or denied:permission, denied:mfa_required, denied:origin.
+        targetId: { type: [string, "null"], format: uuid }
+    AuditPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
         nextCursor: { type: [string, "null"] }
   responses:
     Unauthenticated:

@@ -247,6 +247,29 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     });
     assert.equal((await platform("tenants?cursor=invalid", elevatedCookie)).status, 422);
     assert.equal((await platform("plans?limit=101", elevatedCookie)).status, 422);
+    const audit = (query = "", session = elevatedCookie) => fetch(base + "/api/v1/platform/audit-events" + query, { headers: { cookie: session } });
+    assert.equal((await audit("", ordinaryCookie)).status, 401);
+    assert.equal((await audit()).status, 403);
+    await fixtureAdmin.$executeRaw`INSERT INTO public.platform_audit_readers (user_id) VALUES (${fixture(1)}::uuid)`;
+    try {
+      const firstPage = await audit("?limit=1");
+      assert.equal(firstPage.status, 200);
+      assert.match(firstPage.headers.get("cache-control"), /no-store/);
+      const first = await firstPage.json();
+      assert.equal(first.items.length, 1);
+      assert.ok(first.nextCursor);
+      const secondPage = await audit("?limit=1&cursor=" + encodeURIComponent(first.nextCursor));
+      assert.equal(secondPage.status, 200);
+      assert.notEqual((await secondPage.json()).items[0].id, first.items[0].id);
+      for (const query of ["?limit=0", "?limit=101", "?cursor=garbage", "?cursor=2026-12-08T12:00:00.000Z"])
+        assert.equal((await audit(query)).status, 422);
+      const all = await (await audit("?limit=100")).json();
+      // The 403s above were audited: the missing audit grant, the missing catalog reader grant, and so on.
+      assert.ok(all.items.some((item) => item.operation === "audit.read" && item.outcome === "denied:permission" && item.actorUserId === fixture(1)));
+      assert.ok(all.items.every((item) => !JSON.stringify(item).includes("@")));
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.platform_audit_readers WHERE user_id = ${fixture(1)}::uuid`;
+    }
     const publish = (body, key, session = elevatedCookie, origin = trustedOrigin) =>
       fetch(base + "/api/v1/platform/plans", {
         method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },

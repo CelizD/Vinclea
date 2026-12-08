@@ -101,6 +101,19 @@ export function parseNewSubscription(value: unknown) {
   return { institutionId, planVersionId, periodStart, periodEnd };
 }
 
+/** Audit cursors are opaque to clients: "<UTC millisecond timestamp>|<event id>" as issued by the server. */
+export function parseAuditCursor(value: unknown): { at: string; id: string } | undefined {
+  if (value === undefined) return undefined;
+  const text = nonblank(value, "cursor");
+  const separator = text.indexOf("|");
+  const at = text.slice(0, separator), id = text.slice(separator + 1);
+  if (separator < 0 || text.length > 400 || id.length === 0 || id.length > 300
+      || [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+      || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(at)
+      || Number.isNaN(new Date(at).getTime()) || new Date(at).toISOString() !== at) fail("cursor");
+  return { at, id };
+}
+
 export function parseNewPlanVersion(value: unknown) {
   const input = record(value, ["key", "name", "entitlements"]);
   const key = boundedText(input.key, "key", 100);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion, parseNewSubscription,
+  parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion, parseNewSubscription, parseAuditCursor,
   parseOnboarding, parsePage, parseStatusChange, PlatformInputError,
 } from "../../apps/api/src/platform/input";
 
@@ -79,5 +79,15 @@ describe("F03 platform input", () => {
     expect(() => parseNewSubscription({ ...valid, planVersionId: "x" })).toThrow(PlatformInputError);
     expect(parseNewSubscription({ ...valid, periodStart: "2028-02-29", periodEnd: "2028-03-29" }).periodStart).toBe("2028-02-29");
     expect(() => parseNewSubscription({ ...valid, periodStart: "2027-02-29", periodEnd: "2027-03-29" })).toThrow(PlatformInputError);
+  });
+
+  it("validates opaque audit cursors", () => {
+    const id = "plan.publish:00000000-0000-4000-8000-000000000033:" + "a".repeat(64);
+    expect(parseAuditCursor(undefined)).toBeUndefined();
+    expect(parseAuditCursor("2026-12-08T12:00:00.123Z|" + id)).toEqual({ at: "2026-12-08T12:00:00.123Z", id });
+    for (const bad of ["", "   ", "2026-12-08T12:00:00.123Z", "2026-12-08T12:00:00.123Z|", "2026-12-08|x", "2026-12-08T12:00:00Z|x",
+      "2026-13-08T12:00:00.000Z|x", "2026-02-30T12:00:00.000Z|x", "2026-12-08T12:00:00.123Z|a\nb",
+      "2026-12-08T12:00:00.123Z|" + "x".repeat(301), 5])
+      expect(() => parseAuditCursor(bad)).toThrow(PlatformInputError);
   });
 });
