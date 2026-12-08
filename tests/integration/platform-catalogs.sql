@@ -37,7 +37,7 @@ BEGIN
 END $$;
   RESET ROLE;
   SET LOCAL ROLE vinclea_auth;
-  DO $
+  DO $platform_test$
   BEGIN
     IF has_table_privilege(current_user, 'public.platform_catalog_readers', 'INSERT')
       OR has_table_privilege(current_user, 'public.plan_versions', 'SELECT')
@@ -45,5 +45,5 @@ END $$;
     IF public.read_platform_catalog(repeat('a', 64), 'plans', NULL, 25) IS NOT NULL THEN
       RAISE EXCEPTION 'Invalid session received platform data';
     END IF;
-  END $;
+  END $platform_test$;
 ROLLBACK;
