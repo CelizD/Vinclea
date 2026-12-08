@@ -169,4 +169,81 @@ BEGIN
     RAISE EXCEPTION 'Existing account linked by email'; END IF;
 END $expired$;
 RESET ROLE;
+-- Plan version publication (F03): permission, MFA, validation, versioning, idempotency.
+INSERT INTO public.users(id,email_normalized,status) VALUES ('00000000-0000-4000-8000-000000000035','plan-outsider@example.invalid','ACTIVE');
+INSERT INTO public.browser_sessions(digest,user_id,expires_at,mfa_verified) VALUES
+  (repeat('e',64),'00000000-0000-4000-8000-000000000035',now()+interval '1 hour',true);
+SET LOCAL ROLE vinclea_runtime;
+DO $plan_runtime$
+BEGIN
+  IF has_function_privilege(current_user,'public.create_platform_plan_version(text,text,text,jsonb,text)','EXECUTE')
+    OR has_table_privilege(current_user,'public.platform_plan_managers','SELECT') THEN
+    RAISE EXCEPTION 'Runtime can access plan publication'; END IF;
+END $plan_runtime$;
+RESET ROLE;
+SET LOCAL ROLE vinclea_auth;
+DO $plan_denied$
+BEGIN
+  IF has_table_privilege(current_user,'public.platform_plan_managers','INSERT')
+    OR has_table_privilege(current_user,'public.plan_versions','INSERT')
+    OR has_table_privilege(current_user,'public.plan_entitlements','INSERT')
+    OR has_table_privilege(current_user,'public.platform_plan_creations','DELETE') THEN
+    RAISE EXCEPTION 'Auth role has direct plan write privileges'; END IF;
+  -- Catalog readers and unrelated users without the independent grant are denied.
+  IF public.create_platform_plan_version(repeat('b',64),'p-denied','Denied','[]'::jsonb,'k0')->>'outcome' <> 'forbidden'
+    OR public.create_platform_plan_version(repeat('e',64),'p-denied','Denied','[]'::jsonb,'k0')->>'outcome' <> 'forbidden'
+    OR public.create_platform_plan_version(repeat('a',64),'p-denied','Denied','[]'::jsonb,'k0')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Plan publication allowed without grant'; END IF;
+END $plan_denied$;
+RESET ROLE;
+INSERT INTO public.platform_plan_managers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+SET LOCAL ROLE vinclea_auth;
+DO $plan_publish$
+DECLARE result jsonb; replay jsonb; second jsonb;
+BEGIN
+  IF public.create_platform_plan_version(repeat('c',64),'p-new','New','[]'::jsonb,'k1')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Non-MFA session published a plan'; END IF;
+  IF public.create_platform_plan_version(repeat('b',64),'p-new','New','{}'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'  ','New','[]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[]'::jsonb,E'bad\nkey')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":-1}]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":1.5}]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":"3"}]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":2147483648}]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":1,"x":1}]'::jsonb,'k1')->>'outcome' <> 'invalid'
+    OR public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":1},{"key":"a","limit":2}]'::jsonb,'k1')->>'outcome' <> 'invalid' THEN
+    RAISE EXCEPTION 'Invalid plan input accepted'; END IF;
+  result := public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"b","limit":null},{"key":"a","limit":2}]'::jsonb,'k1');
+  IF result->>'outcome' <> 'ok' OR result #>> '{plan,version}' <> '1'
+    OR result #>> '{plan,entitlements,0,key}' <> 'a' OR result #>> '{plan,entitlements,1,limit}' IS NOT NULL THEN
+    RAISE EXCEPTION 'First version wrong: %', result; END IF;
+  replay := public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":2},{"key":"b","limit":null}]'::jsonb,'k1');
+  IF replay IS DISTINCT FROM result THEN
+    RAISE EXCEPTION 'Idempotent replay changed result: %', replay; END IF;
+  IF public.create_platform_plan_version(repeat('b',64),'p-new','Other name','[]'::jsonb,'k1')->>'outcome' <> 'conflict'
+    OR public.create_platform_plan_version(repeat('b',64),'p-other','New','[{"key":"a","limit":2},{"key":"b","limit":null}]'::jsonb,'k1')->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Key reuse with different data not rejected'; END IF;
+  second := public.create_platform_plan_version(repeat('b',64),'p-new','New v2','[{"key":"a","limit":5}]'::jsonb,'k2');
+  IF second #>> '{plan,version}' <> '2' OR second #>> '{plan,id}' = result #>> '{plan,id}' THEN
+    RAISE EXCEPTION 'Second version wrong: %', second; END IF;
+END $plan_publish$;
+RESET ROLE;
+DO $plan_immutable$
+BEGIN
+  -- Rejected and replayed requests persisted nothing: exactly versions 1 and 2 exist.
+  IF (SELECT count(*) FROM public.plan_versions WHERE key = 'p-new') <> 2
+    OR (SELECT name FROM public.plan_versions WHERE key = 'p-new' AND version = 1) <> 'New'
+    OR (SELECT count(*) FROM public.plan_entitlements e JOIN public.plan_versions v ON v.id = e.plan_version_id
+        WHERE v.key = 'p-new' AND v.version = 1) <> 2
+    OR (SELECT count(*) FROM public.platform_plan_creations) <> 2 THEN
+    RAISE EXCEPTION 'Earlier version changed or history missing'; END IF;
+END $plan_immutable$;
+UPDATE public.browser_sessions SET revoked_at = now() WHERE digest = repeat('b',64);
+SET LOCAL ROLE vinclea_auth;
+DO $plan_revoked$
+BEGIN
+  IF public.create_platform_plan_version(repeat('b',64),'p-new','New','[{"key":"a","limit":2},{"key":"b","limit":null}]'::jsonb,'k1')->>'outcome' <> 'forbidden' THEN
+    RAISE EXCEPTION 'Revoked session replayed plan publication'; END IF;
+END $plan_revoked$;
+RESET ROLE;
 ROLLBACK;

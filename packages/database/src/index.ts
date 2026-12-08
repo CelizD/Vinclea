@@ -81,6 +81,11 @@ export async function changePlatformInstitutionStatus(client: PrismaClient, dige
   return rows[0]?.result;
 }
 
+export async function createPlatformPlanVersion(client: PrismaClient, digest: string, plan: {key: string; name: string; entitlements: Array<{key: string; limit: number | null}>}, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: string; plan?: Prisma.JsonValue } }>>`SELECT public.create_platform_plan_version(${digest}, ${plan.key}, ${plan.name}, ${JSON.stringify(plan.entitlements)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
 export async function onboardInstitution(client: PrismaClient, digest: string, input: {slug: string; name: string; timezone: string; administratorEmail: string}, key: string) {
   const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue; invitationId?: string}}>>`SELECT public.onboard_institution(${digest}, ${input.slug}, ${input.name}, ${input.timezone}, ${input.administratorEmail}, ${key}) AS result`;
   return rows[0]?.result;

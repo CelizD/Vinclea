@@ -26,6 +26,12 @@ function nonblank(value: unknown, field: string): string {
   return value;
 }
 
+function boundedText(value: unknown, field: string, max: number): string {
+  const text = nonblank(value, field);
+  if (text.length > max || [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) fail(field);
+  return text;
+}
+
 export function parsePage(cursor: unknown, limit: unknown) {
   const normalizedCursor = cursor === undefined ? undefined : nonblank(cursor, "cursor");
   const count = limit === undefined ? 25 :
@@ -76,13 +82,14 @@ export function parseStatusChange(value: unknown): { status: InstitutionStatus }
 
 export function parseNewPlanVersion(value: unknown) {
   const input = record(value, ["key", "name", "entitlements"]);
-  const key = nonblank(input.key, "key");
-  const name = nonblank(input.name, "name");
+  const key = boundedText(input.key, "key", 100);
+  const name = boundedText(input.name, "name", 200);
+  if (input.entitlements instanceof Array && input.entitlements.length > 100) fail("entitlements");
   if (!Array.isArray(input.entitlements)) fail("entitlements");
   const seen = new Set<string>();
   const entitlements = (input.entitlements as unknown[]).map((value) => {
     const entry = record(value, ["key", "limit"]);
-    const key = nonblank(entry.key, "entitlements.key");
+    const key = boundedText(entry.key, "entitlements.key", 100);
     if (seen.has(key)) fail("entitlements.key");
     seen.add(key);
     const limit = entry.limit;

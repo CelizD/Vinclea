@@ -53,5 +53,12 @@ describe("F03 platform input", () => {
       expect(() => parseNewPlanVersion({ ...plan, entitlements: [{ key: "campuses", limit }] })).toThrow(PlatformInputError);
     expect(() => parseNewPlanVersion({ ...plan, entitlements: [plan.entitlements[0], plan.entitlements[0]] })).toThrow(PlatformInputError);
     expect(() => parseNewPlanVersion({ ...plan, version: 3 })).toThrow(PlatformInputError);
+    for (const bad of ["x".repeat(101), "a\nb", "a\u0000b", "  "])
+      expect(() => parseNewPlanVersion({ ...plan, key: bad })).toThrow(PlatformInputError);
+    expect(() => parseNewPlanVersion({ ...plan, name: "x".repeat(201) })).toThrow(PlatformInputError);
+    expect(() => parseNewPlanVersion({ ...plan, entitlements: [{ key: "a\tb", limit: 1 }] })).toThrow(PlatformInputError);
+    const many = Array.from({ length: 101 }, (_, index) => ({ key: `k${index}`, limit: 1 }));
+    expect(() => parseNewPlanVersion({ ...plan, entitlements: many })).toThrow(PlatformInputError);
+    expect(parseNewPlanVersion({ ...plan, entitlements: many.slice(0, 100) }).entitlements).toHaveLength(100);
   });
 });

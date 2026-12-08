@@ -158,6 +158,11 @@ paths:
     post:
       operationId: createPlanVersion
       summary: Create an immutable version of plan rights.
+      description: >
+        Requires an active MFA session, a trusted browser origin and the independent
+        platform_plan_managers permission. The platform assigns the next version for the
+        plan key; earlier versions are never modified. Repeating the same Idempotency-Key
+        with the same data returns the original version; different data returns 409.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -226,20 +231,22 @@ components:
       additionalProperties: false
       required: [key, limit]
       properties:
-        key: { type: string, minLength: 1 }
+        key: { type: string, minLength: 1, maxLength: 100 }
         limit:
           type: [integer, "null"]
           minimum: 0
+          maximum: 2147483647
           description: Null represents a right without a numerical limit.
     NewPlanVersion:
       type: object
       additionalProperties: false
       required: [key, name, entitlements]
       properties:
-        key: { type: string, minLength: 1 }
-        name: { type: string, minLength: 1 }
+        key: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, maxLength: 200 }
         entitlements:
           type: array
+          maxItems: 100
           items: { $ref: "#/components/schemas/Entitlement" }
     PlanVersion:
       type: object

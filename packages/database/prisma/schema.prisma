@@ -33,6 +33,8 @@ model User {
   invitationsAccepted InstitutionInvitation[] @relation("InvitationAcceptor")
   platformStatusManager PlatformStatusManager?
   platformStatusChanges PlatformStatusChange[]
+  platformPlanManager PlatformPlanManager?
+  platformPlanCreations PlatformPlanCreation[]
   @@map("users")
 }
 model Tenant {
@@ -178,6 +180,7 @@ model PlanVersion {
   name String
   version Int
   entitlements PlanEntitlement[]
+  creations PlatformPlanCreation[]
   @@unique([key, version])
   @@map("plan_versions")
 }
@@ -388,4 +391,23 @@ model InstitutionInvitation {
   @@unique([createdBy, idempotencyKey])
   @@index([administratorEmail], map: "institution_invitations_email_idx")
   @@map("institution_invitations")
+}
+
+model PlatformPlanManager {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@map("platform_plan_managers")
+}
+
+model PlatformPlanCreation {
+  actorUserId String @map("actor_user_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key")
+  planVersionId String @map("plan_version_id") @db.Uuid
+  request Json
+  result Json
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  @@id([actorUserId, idempotencyKey])
+  @@map("platform_plan_creations")
 }
