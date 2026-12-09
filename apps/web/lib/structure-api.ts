@@ -6,11 +6,11 @@ import type { ApiResult } from "@/lib/platform-api";
  * Same-origin calls to the institutional structure API. The server decides scope (session,
  * membership, permission, campus grant, MFA); the browser only sends the cookie and an idempotency key.
  */
-export async function structureRequest<T>(path: string, options: { body?: unknown; key?: string } = {}): Promise<ApiResult<T>> {
+export async function structureRequest<T>(path: string, options: { body?: unknown; key?: string; method?: "POST" | "PATCH" } = {}): Promise<ApiResult<T>> {
   try {
     const hasBody = options.body !== undefined;
     const response = await fetch("/api/v1/" + path, {
-      method: hasBody ? "POST" : "GET",
+      method: hasBody ? (options.method ?? "POST") : "GET",
       credentials: "same-origin",
       cache: "no-store",
       headers: { ...(hasBody ? { "content-type": "application/json" } : {}), ...(options.key ? { "idempotency-key": options.key } : {}) },
@@ -29,14 +29,14 @@ export function structureFailureMessage(status: number): string {
     case 403: return "No tienes permiso para configurar este campus o catálogo, o tu sesión no cumple el nivel de verificación requerido.";
     case 402: return "El plan de la institución no incluye más campus o no está vigente (el primer campus no requiere suscripción). La activación de la suscripción se gestiona en plataforma.";
     case 404: return "No se encontró el elemento relacionado (por ejemplo, el edificio, turno o nivel indicado).";
-    case 409: return "El cambio choca con lo existente: código o fecha repetidos, horarios que se traslapan una clave usada con otros datos o el límite de campus del plan.";
+    case 409: return "El cambio choca con lo existente: código o fecha repetidos, un elemento activo debajo o un elemento superior inactivo, horarios que se traslapan una clave usada con otros datos o el límite de campus del plan.";
     case 422: return "Los datos no son válidos. Revísalos e inténtalo de nuevo.";
     default: return "El servicio no está disponible. Inténtalo de nuevo en unos momentos.";
   }
 }
 
 export type ScopeCampus = { id: string; code: string; name: string };
-export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; campuses: ScopeCampus[] };
+export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; campuses: ScopeCampus[] };
 
 /** Loads a resource and exposes a reload; the failure status is kept for the notice. */
 export function useResource<T>(path: string | null) {

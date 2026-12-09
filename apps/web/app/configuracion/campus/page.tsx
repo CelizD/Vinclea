@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { ActivationToggle } from "@/components/structure/activation-toggle";
+import { EditElement } from "@/components/structure/edit-element";
 import { CreateForm, type Values } from "@/components/structure/create-form";
 import { StructureFailure } from "@/components/structure/notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,6 +67,10 @@ export default function CampusStructurePage() {
               {institution?.campuses.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
             </select>
           </div>}
+          {institution?.canCreateCampus && campusId && (() => {
+            const selected = institution.campuses.find((item) => item.id === campusId);
+            return selected ? <div className="sm:col-span-2"><EditElement key={selected.id} path={`institutions/${institution.id}/campuses/${selected.id}`} label={`campus ${selected.code}`} initial={{ code: selected.code, name: selected.name }} onDone={scope.reload} /></div> : null;
+          })()}
           {institution && <p className="text-sm text-muted-foreground sm:col-span-2">Zona horaria de la institución: {institution.timezone}. Las horas y fechas se interpretan en esa zona.</p>}
         </CardContent>
       </Card>
@@ -86,10 +91,12 @@ export default function CampusStructurePage() {
                   {view.buildings.map((building) => (
                     <li key={building.id} className={building.active ? "" : "opacity-60"}><strong>{building.code}</strong> — {building.name}{building.active ? "" : " (inactivo)"}
                       <ActivationToggle path={`${base}/buildings/${building.id}/activation`} active={building.active} name={`edificio ${building.code}`} onDone={structure.reload} />
+                      <EditElement path={`${base}/buildings/${building.id}`} label={`edificio ${building.code}`} initial={{ code: building.code, name: building.name }} onDone={structure.reload} />
                       <ul className="ml-4 list-disc">
                         {building.floors.map((floor) => (
                           <li key={floor.id} className={floor.active ? "" : "opacity-60"}>Nivel {floor.level}: {floor.label}{floor.accessible ? " (accesible)" : ""}{floor.active ? "" : " (inactivo)"}
                             <ActivationToggle path={`${base}/floors/${floor.id}/activation`} active={floor.active} name={`piso ${floor.label} de ${building.code}`} onDone={structure.reload} />
+                            <EditElement path={`${base}/floors/${floor.id}`} label={`piso ${floor.label} de ${building.code}`} floor initial={{ name: floor.label, accessible: floor.accessible }} onDone={structure.reload} />
                           </li>
                         ))}
                       </ul>
@@ -120,6 +127,7 @@ export default function CampusStructurePage() {
                   {view.units.map((unit) => (
                     <li key={unit.id} className={unit.active ? "" : "opacity-60"}>{unit.code} — {unit.name}{unit.parentId ? ` (dentro de ${view.units.find((parent) => parent.id === unit.parentId)?.code ?? "?"})` : ""}{unit.active ? "" : " (inactiva)"}
                       <ActivationToggle path={`${base}/units/${unit.id}/activation`} active={unit.active} name={`unidad ${unit.code}`} onDone={structure.reload} />
+                      <EditElement path={`${base}/units/${unit.id}`} label={`unidad ${unit.code}`} initial={{ code: unit.code, name: unit.name }} onDone={structure.reload} />
                     </li>
                   ))}
                 </ul>
@@ -141,6 +149,7 @@ export default function CampusStructurePage() {
                   {view.shifts.map((shift) => (
                     <li key={shift.id} className={shift.active ? "" : "opacity-60"}><strong>{shift.code}</strong> — {shift.name}{shift.active ? "" : " (inactivo)"}
                       <ActivationToggle path={`${base}/shifts/${shift.id}/activation`} active={shift.active} name={`turno ${shift.code}`} onDone={structure.reload} />
+                      <EditElement path={`${base}/shifts/${shift.id}`} label={`turno ${shift.code}`} initial={{ code: shift.code, name: shift.name }} onDone={structure.reload} />
                       <ul className="ml-4 list-disc">
                         {shift.blocks.map((block) => <li key={block.id}>{WEEKDAYS[block.weekday - 1]} {block.start.slice(0, 5)}–{block.end.slice(0, 5)}</li>)}
                       </ul>

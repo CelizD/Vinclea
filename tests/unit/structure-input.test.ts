@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
+  parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -71,5 +71,17 @@ describe("F04 structure input", () => {
       expect(() => parseCampusKind(bad)).toThrow(PlatformInputError);
     for (const bad of ["buildings", "campuses", "level", "toString", "", 3, undefined])
       expect(() => parseAcademicKind(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses element edits: code and name, or label and accessible for floors", () => {
+    expect(parseElementEdit("building", { code: " A ", name: " Edificio " })).toEqual({ code: "A", name: "Edificio", accessible: null });
+    expect(parseElementEdit("campus", { code: "N", name: "Norte" })).toEqual({ code: "N", name: "Norte", accessible: null });
+    expect(parseElementEdit("floor", { label: " Planta baja ", accessible: true })).toEqual({ code: null, name: "Planta baja", accessible: true });
+    for (const bad of [{}, { code: "A" }, { code: "A", name: "B", x: 1 }, { code: "", name: "B" }, { code: "A", name: " " }, { code: 1, name: "B" },
+      { code: "A".repeat(41), name: "B" }, { code: "A", name: "B".repeat(201) }, { code: "A", name: "B\n" }, { label: "x", accessible: true }, null, []])
+      expect(() => parseElementEdit("unit", bad)).toThrow(PlatformInputError);
+    for (const bad of [{ code: "A", name: "B" }, { label: "x" }, { label: "x", accessible: "yes" }, { label: "", accessible: true },
+      { label: "x".repeat(101), accessible: true }, { label: "x", accessible: true, level: 2 }])
+      expect(() => parseElementEdit("floor", bad)).toThrow(PlatformInputError);
   });
 });

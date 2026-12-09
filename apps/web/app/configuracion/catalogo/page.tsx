@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { ActivationToggle } from "@/components/structure/activation-toggle";
+import { EditElement } from "@/components/structure/edit-element";
 import { CreateForm, type Values } from "@/components/structure/create-form";
 import { StructureFailure } from "@/components/structure/notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,11 +54,13 @@ export default function AcademicCatalogPage() {
                   {levels.map((level) => (
                     <li key={level.id} className={level.active ? "" : "opacity-60"}><strong>{level.code}</strong> — {level.name}{level.active ? "" : " (inactivo)"}
                       <ActivationToggle path={`institutions/${institutionId}/academic/levels/${level.id}/activation`} active={level.active} name={`nivel ${level.code}`} onDone={catalog.reload} />
+                      <EditElement path={`institutions/${institutionId}/academic/levels/${level.id}`} label={`nivel ${level.code}`} initial={{ code: level.code, name: level.name }} onDone={catalog.reload} />
                       {level.programs.length > 0 && (
                         <ul className="ml-4 list-disc">
                           {level.programs.map((program) => (
                             <li key={program.id} className={program.active ? "" : "opacity-60"}>Programa {program.code} — {program.name}{program.active ? "" : " (inactivo)"}
                               <ActivationToggle path={`institutions/${institutionId}/academic/programs/${program.id}/activation`} active={program.active} name={`programa ${program.code}`} onDone={catalog.reload} />
+                              <EditElement path={`institutions/${institutionId}/academic/programs/${program.id}`} label={`programa ${program.code}`} initial={{ code: program.code, name: program.name }} onDone={catalog.reload} />
                             </li>
                           ))}
                         </ul>
@@ -67,6 +70,7 @@ export default function AcademicCatalogPage() {
                           {level.grades.map((grade) => (
                             <li key={grade.id} className={grade.active ? "" : "opacity-60"}>Grado {grade.code} — {grade.name}{grade.programId ? ` · ${level.programs.find((program) => program.id === grade.programId)?.code ?? "programa"}` : ""}{grade.active ? "" : " (inactivo)"}
                               <ActivationToggle path={`institutions/${institutionId}/academic/grades/${grade.id}/activation`} active={grade.active} name={`grado ${grade.code}`} onDone={catalog.reload} />
+                              <EditElement path={`institutions/${institutionId}/academic/grades/${grade.id}`} label={`grado ${grade.code}`} initial={{ code: grade.code, name: grade.name }} onDone={catalog.reload} />
                             </li>
                           ))}
                         </ul>

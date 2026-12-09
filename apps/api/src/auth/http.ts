@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException } from "../structure/input";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -120,6 +120,10 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         createScheduleBlock(authClient, sessionDigest(secret), t, campus, shift, input, key),
       exception: (secret: string, t: string, campus: string, input: ReturnType<typeof parseCalendarException>, key: string) =>
         createCalendarException(authClient, sessionDigest(secret), t, campus, input.shiftId, input, key),
+      audit: (secret: string, t: string, cursor: { at: string; id: string } | null, size: number) =>
+        readStructureAudit(authClient, sessionDigest(secret), t, cursor, size),
+      edit: (secret: string, t: string, campus: string | null, kind: Parameters<typeof updateStructureElement>[4], element: string, input: ReturnType<typeof parseElementEdit>, key: string) =>
+        updateStructureElement(authClient, sessionDigest(secret), t, campus, kind, element, input, key),
       setActive: (secret: string, t: string, campus: string | null, kind: Parameters<typeof setStructureActive>[4], element: string, active: boolean, key: string) =>
         setStructureActive(authClient, sessionDigest(secret), t, campus, kind, element, active, key),
     },
@@ -542,6 +546,28 @@ export class InstitutionStructureController {
     return this.read(cookie, { tenantId, campusId }, "structure", (secret, id) => this.auth.structure.campus(secret, id.tenantId, id.campusId));
   }
 
+  /** Newest first; `nextCursor` is passed back as `cursor` for the following page. */
+  @Get("institutions/:tenantId/structure-audit")
+  @Header("Cache-Control", "private, no-store")
+  async structureAudit(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let tenant: string, at: ReturnType<typeof parseAuditCursor>, size: number;
+    try { tenant = parseInstitutionId(tenantId); at = parseAuditCursor(cursor); size = parsePage(undefined, limit).limit; }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await this.auth.structure.audit(secret, tenant, at ?? null, size).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "ok": {
+        const events = (result.events ?? []) as Array<{ at: string; id: string }>;
+        const last = events[events.length - 1];
+        return { events, nextCursor: result.hasMore && last ? `${new Date(last.at).toISOString()}|${last.id}` : null };
+      }
+      case "forbidden": throw new ForbiddenException();
+      case "invalid": throw new UnprocessableEntityException();
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
   @Get("institutions/:tenantId/academic/catalog")
   @Header("Cache-Control", "private, no-store")
   academicCatalog(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
@@ -579,6 +605,31 @@ export class InstitutionStructureController {
       case "invalid": throw new UnprocessableEntityException();
       default: throw new ServiceUnavailableException();
     }
+  }
+
+  @Patch("institutions/:tenantId/campuses/:campusId")
+  @Header("Cache-Control", "private, no-store")
+  editCampus(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
+    return this.mutate("element", { cookie, origin, site, key }, { tenantId, campusId }, body, (value) => parseElementEdit("campus", value),
+      (secret, id, input, k) => this.auth.structure.edit(secret, id.tenantId, null, "campus", id.campusId, input, k));
+  }
+
+  @Patch("institutions/:tenantId/campuses/:campusId/:kind/:elementId")
+  @Header("Cache-Control", "private, no-store")
+  editCampusElement(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("kind") kind: unknown, @Param("elementId") elementId: unknown, @Body() body: unknown) {
+    let parsedKind: ReturnType<typeof parseCampusKind>;
+    try { parsedKind = parseCampusKind(kind); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    return this.mutate("element", { cookie, origin, site, key }, { tenantId, campusId, elementId }, body, (value) => parseElementEdit(parsedKind, value),
+      (secret, id, input, k) => this.auth.structure.edit(secret, id.tenantId, id.campusId, parsedKind, id.elementId, input, k));
+  }
+
+  @Patch("institutions/:tenantId/academic/:kind/:elementId")
+  @Header("Cache-Control", "private, no-store")
+  editAcademicElement(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("kind") kind: unknown, @Param("elementId") elementId: unknown, @Body() body: unknown) {
+    let parsedKind: ReturnType<typeof parseAcademicKind>;
+    try { parsedKind = parseAcademicKind(kind); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    return this.mutate("element", { cookie, origin, site, key }, { tenantId, elementId }, body, (value) => parseElementEdit(parsedKind, value),
+      (secret, id, input, k) => this.auth.structure.edit(secret, id.tenantId, null, parsedKind, id.elementId, input, k));
   }
 
   @Post("institutions/:tenantId/campuses/:campusId/:kind/:elementId/activation")

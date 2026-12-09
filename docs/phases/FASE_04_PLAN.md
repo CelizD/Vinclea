@@ -85,6 +85,23 @@ Rebanada 8: `set_structure_active` (migración `20261209090000_structure_activat
 - Las lecturas devuelven `active`; las pantallas muestran lo inactivo atenuado con botón de reactivar y solo ofrecen elementos activos como padres al crear.
 - Pruebas: `structure-activation.sql` (dependencias, creación bajo padre inactivo, idempotencia, denegaciones, rol de ejecución sin acceso directo), HTTP real en `browser-session.test.mjs`, 1 prueba unitaria y 2 e2e (API simulada).
 
+### Rebanada 9: editar nombres y códigos (2026-12-09)
+
+`update_structure_element` (migración `20261209100000_structure_edit`) y rutas `PATCH` bajo las mismas rutas de campus y catálogo, más `PATCH …/campuses/{campusId}`.
+- Editable (candidato): código y nombre de campus, edificio, unidad, turno, nivel, programa y grado; de un piso, etiqueta y accesibilidad (el número de nivel no cambia). Los identificadores nunca cambian, así que claves compuestas, concesiones y calendario siguen válidos.
+- Permisos: campus con `campus:manage` (institucional); el resto como al crear. Lo inactivo también se puede editar. Las posiciones de niveles y grados aún no son editables.
+- Unicidad como al crear (por campus, institución o nivel para grados): un código repetido responde 409; conservar el propio código no es duplicado; repetir la misma petición devuelve el resultado guardado, y la misma clave con otros datos responde 409.
+- Pruebas: `structure-edit.sql`, HTTP real, 1 unitaria y 2 e2e (API simulada). La edición de campus se cubre en SQL y e2e de interfaz, no en la prueba HTTP real.
+
+### Rebanada 10: auditoría de estructura (2026-12-09)
+
+Migración `20261209110000_structure_audit`, ruta `GET /institutions/{tenantId}/structure-audit` y pantalla `/configuracion/auditoria`.
+- Operaciones correctas: ya se guardaban en `structure_operations` (actor, operación, solicitud, resultado, hora). Ahora se pueden consultar.
+- Denegaciones: nueva tabla `structure_denials`; se registran en las rutas de escritura (crear, editar, activar, campus) solo si la sesión es válida, cumple MFA y pertenece a un miembro activo de esa institución. Sesiones desconocidas, ajenas a la institución o entradas inválidas no se registran (no hay a quién atribuirlo o no se intentó nada). El campus de una denegación es el que nombró quien llamó, sin verificar y sin clave foránea.
+- Lectura: permiso nuevo `structure:audit` (candidato; institucional, solo `institution-admin`, con trigger y relleno como los demás). Más reciente primero, paginada por cursor `(hora, id)`; el id de operación es un resumen (no expone llaves de idempotencia); solo se devuelven identificadores y el tipo de operación, no los datos capturados. El alcance (`me/structure-scope`) informa `canAudit`.
+- Pendiente/riesgo: sin límite de frecuencia ni retención de denegaciones (decisión de F10); las lecturas de estructura no se auditan; el registro no es a prueba de manipulación por el propietario de la base de datos (inmutabilidad fuerte es F10); no se muestran correos, solo ids de usuario.
+- Pruebas: `structure-audit.sql`, HTTP real (paginación, 401/403/422, denegación visible), e2e de la pantalla (API simulada).
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.

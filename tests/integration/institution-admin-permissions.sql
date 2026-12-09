@@ -8,12 +8,12 @@ BEGIN
   INSERT INTO public.roles (id, tenant_id, key) VALUES (other_role, t, 'teacher');
   SELECT string_agg(p.key, ',' ORDER BY p.key) INTO keys FROM public.role_permissions rp
     JOIN public.permissions p ON p.id = rp.permission_id WHERE rp.tenant_id = t AND rp.role_id = admin_role;
-  IF keys <> 'academic-catalog:manage,campus:manage,structure:manage' THEN RAISE EXCEPTION 'institution-admin permissions: %', keys; END IF;
+  IF keys <> 'academic-catalog:manage,campus:manage,structure:audit,structure:manage' THEN RAISE EXCEPTION 'institution-admin permissions: %', keys; END IF;
   SELECT count(*) INTO n FROM public.role_permissions WHERE tenant_id = t AND role_id = other_role;
   IF n <> 0 THEN RAISE EXCEPTION 'other roles must not receive structure permissions'; END IF;
-  -- Only these three rights; nothing else (for example campus:read) is granted implicitly.
+  -- Only these four rights; nothing else (for example campus:read) is granted implicitly.
   SELECT count(*) INTO n FROM public.role_permissions WHERE tenant_id = t AND role_id = admin_role;
-  IF n <> 3 THEN RAISE EXCEPTION 'unexpected permission count %', n; END IF;
+  IF n <> 4 THEN RAISE EXCEPTION 'unexpected permission count %', n; END IF;
 END $$;
 -- The runtime and auth roles cannot run the trigger function directly.
 SET LOCAL ROLE vinclea_auth;

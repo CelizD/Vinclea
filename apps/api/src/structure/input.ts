@@ -97,3 +97,14 @@ export function parseActivation(body: unknown): { active: boolean } {
   if (typeof input.active !== "boolean") return fail("Invalid activation");
   return { active: input.active };
 }
+
+/** Edit body: floors take { label, accessible } (the level number is fixed); every other kind { code, name }. */
+export function parseElementEdit(kind: string, body: unknown): { code: string | null; name: string; accessible: boolean | null } {
+  if (kind === "floor") {
+    const input = record(body, ["label", "accessible"]);
+    if (typeof input.accessible !== "boolean") fail("accessible");
+    return { code: null, name: boundedText(input.label, "label", 100).trim(), accessible: input.accessible };
+  }
+  const input = parseCodeName(body);
+  return { code: input.code, name: input.name, accessible: null };
+}

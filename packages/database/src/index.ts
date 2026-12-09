@@ -151,6 +151,18 @@ export async function setStructureActive(client: PrismaClient, digest: string, t
   return rows[0]?.result;
 }
 
+// F04: edit names/codes. kind "campus" and the catalog kinds take a null campusId; floors send no code.
+export async function updateStructureElement(client: PrismaClient, digest: string, tenantId: string, campusId: string | null, kind: ActivationKind | "campus", elementId: string, input: { code: string | null; name: string; accessible: boolean | null }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; element?: Prisma.JsonValue } }>>`SELECT public.update_structure_element(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${kind}, ${elementId}::uuid, ${input.code}, ${input.name}, ${input.accessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+// F04: audit of structure operations (operations and recorded denials), newest first.
+export async function readStructureAudit(client: PrismaClient, digest: string, tenantId: string, cursor: { at: string; id: string } | null, pageSize: number) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; events?: Prisma.JsonValue; hasMore?: boolean } }>>`SELECT public.read_structure_audit(${digest}, ${tenantId}::uuid, ${cursor?.at ?? null}::timestamptz, ${cursor?.id ?? null}, ${pageSize}::integer) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
