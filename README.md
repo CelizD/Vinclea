@@ -1,6 +1,6 @@
 # VINCLEA
 SaaS educativo de VORANTHEUS para planificación académica y asignación de espacios.
-FASE 01 cerrada con excepción administrativa autorizada. FASE 02 (sesión y campus): código integrado; su cierre formal no está documentado. FASE 03 (administración SaaS) en curso y sin cerrar: consulte `docs/phases/F03_PLATFORM_CATALOGS.md` y la sección «Avance F03» de `docs/phases/TRACEABILITY_MATRIX.md` para lo implementado y lo pendiente. Consultar docs/specifications y AGENTS.md. No apto para producción.
+FASE 01 cerrada con excepción administrativa autorizada. FASE 02 (sesión y campus): código integrado; su cierre formal no está documentado. FASE 03 (administración SaaS) cerrada por instrucción del propietario con alcance diferido y políticas candidatas sin aprobar: consulte `docs/phases/FASE_03_ACCEPTANCE.md`, `docs/phases/F03_PLATFORM_CATALOGS.md` y la sección «Avance F03» de `docs/phases/TRACEABILITY_MATRIX.md`. Consultar docs/specifications y AGENTS.md. No apto para producción.
 
 ## Licencia
 
