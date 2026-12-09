@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -83,5 +84,24 @@ describe("F04 structure input", () => {
     for (const bad of [{ code: "A", name: "B" }, { label: "x" }, { label: "x", accessible: "yes" }, { label: "", accessible: true },
       { label: "x".repeat(101), accessible: true }, { label: "x", accessible: true, level: 2 }])
       expect(() => parseElementEdit("floor", bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 planning kinds, items and period status", () => {
+    expect(parsePlanningKind("periods")).toBe("period");
+    expect(parsePlanningKind("subjects")).toBe("subject");
+    expect(parsePlanningKind("teachers")).toBe("teacher");
+    for (const bad of ["period", "groups", "__proto__", "constructor", "", 1, null, undefined]) expect(() => parsePlanningKind(bad)).toThrow(PlatformInputError);
+    expect(parsePlanningItem("subject", { code: " MAT ", name: " Matemática " })).toEqual({ code: "MAT", name: "Matemática", startDate: null, endDate: null });
+    expect(() => parsePlanningItem("teacher", { code: "D", name: "x", startDate: "2027-01-01" })).toThrow(PlatformInputError);
+    const period = { code: "2027-A", name: "Semestre", startDate: "2027-02-01", endDate: "2027-06-30" };
+    expect(parsePlanningItem("period", period)).toEqual(period);
+    expect(parsePlanningItem("period", { ...period, endDate: "2027-02-01" })).toEqual({ ...period, endDate: "2027-02-01" });
+    for (const bad of [{ ...period, endDate: "2027-01-31" }, { ...period, startDate: "2027-02-30" }, { ...period, startDate: "1999-12-31" },
+      { ...period, endDate: "2201-01-01" }, { ...period, startDate: undefined }, { code: "A", name: "B" }, { ...period, extra: 1 }, { ...period, startDate: 20270201 }, null, []])
+      expect(() => parsePlanningItem("period", bad)).toThrow(PlatformInputError);
+    for (const status of ["DRAFT", "ACTIVE", "ARCHIVED"]) expect(parsePeriodStatus({ status })).toEqual({ status });
+    for (const bad of [{ status: "active" }, { status: "" }, {}, { status: "ACTIVE", x: 1 }, null]) expect(() => parsePeriodStatus(bad)).toThrow(PlatformInputError);
+    expect(parsePlanningActivationKind("subject")).toBe("subject");
+    expect(() => parsePlanningActivationKind("period")).toThrow(PlatformInputError);
   });
 });

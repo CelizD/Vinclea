@@ -71,6 +71,8 @@ jobs:
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/structure-edit.sql
       - name: Structure audit (F04)
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/structure-audit.sql
+      - name: Academic planning catalogs SQL suite (F05)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/academic-planning.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build
@@ -82,6 +84,11 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium
           bash tests/integration/keycloak/run.sh
+      - name: Real browser-to-API screens (F04)
+        run: |
+          docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/e2e-real/seed.sql
+          pnpm --filter @vinclea/web... build
+          pnpm exec playwright test -c playwright.real.config.ts --trace off
       - name: API and worker integration smoke
         run: |
           node apps/api/dist/main.js > /tmp/vinclea-api.log 2>&1 &

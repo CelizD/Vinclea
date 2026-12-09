@@ -29,7 +29,7 @@ Estado: **fase abierta**. Este documento reúne la evidencia disponible; el cier
 - **Días lectivos y festivos** (RF-01.04): se expresan con el patrón semanal y excepciones `NO_CLASSES`; no hay calendario anual ni importación de festivos.
 - Vigencia del patrón semanal por periodo académico (hoy un patrón por turno).
 - Auditoría de operaciones y denegaciones de estructura (hoy solo queda el historial idempotente; no hay consulta).
-- Paginación de las lecturas y e2e contra la API real con una cuenta institucional (las e2e usan API simulada); sin prueba con lector de pantalla.
+- Paginación de las lecturas de estructura y catálogo (la auditoría sí pagina); sin prueba con lector de pantalla. Las pantallas tienen además una e2e contra la API y la base reales (`tests/e2e-real`), con sesión sembrada y sin denegaciones desde la interfaz.
 - Asignación de permisos a roles personalizados: solo `institution-admin` los recibe automáticamente; no existe interfaz para asignarlos a otros roles. Un administrador necesita además concesión sobre cada campus (`campus_grants`), que el alta no crea; no hay interfaz para otorgarla.
 - Espacios (salas, laboratorios) y su administración: corresponde a la fase 5.
 

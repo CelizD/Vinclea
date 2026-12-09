@@ -425,6 +425,72 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning:
+    get:
+      operationId: readAcademicPlanning
+      summary: F05 planning catalogs of the institution (periods, subjects, teachers).
+      description: Requires academic-planning:manage (CANDIDATE, institution-wide). Dates are YYYY-MM-DD.
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "{ planning: { periods: [{ id, code, name, startDate, endDate, status: DRAFT|ACTIVE|ARCHIVED }], subjects: [{ id, code, name, active }], teachers: [{ id, code, name, active }] } }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /institutions/{tenantId}/academic/planning/{kind}:
+    post:
+      operationId: createPlanningItem
+      summary: Create a period, subject or teacher (kind = periods | subjects | teachers).
+      description: Periods take { code, name, startDate, endDate } and start as DRAFT; subjects and teachers { code, name }. Codes are unique per kind and institution.
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [periods, subjects, teachers] } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "201": { description: Created item. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/{kind}/{itemId}:
+    patch:
+      operationId: updatePlanningItem
+      summary: Edit code, name (and dates for periods). An ARCHIVED period is not edited (409, BR-02).
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [periods, subjects, teachers] } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200": { description: Updated item. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/{kind}/{itemId}/activation:
+    post:
+      operationId: setPlanningActive
+      summary: Deactivate or reactivate a subject or teacher (kind = subjects | teachers); nothing is deleted (BR-03).
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [subjects, teachers] } }
+        - { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: Updated item. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/periods/{periodId}/status:
+    post:
+      operationId: setPeriodStatus
+      summary: Move a period DRAFT -> ACTIVE -> ARCHIVED (or DRAFT -> ARCHIVED); repeating the current status is a no-op, going back is 409.
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: periodId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], additionalProperties: false, properties: { status: { type: string, enum: [DRAFT, ACTIVE, ARCHIVED] } } } } } }
+      responses:
+        "201": { description: "{ kind, id, status }" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 components:
   securitySchemes:
     BrowserSession:

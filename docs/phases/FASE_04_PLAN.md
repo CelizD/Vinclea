@@ -102,6 +102,13 @@ Migración `20261209110000_structure_audit`, ruta `GET /institutions/{tenantId}/
 - Pendiente/riesgo: sin límite de frecuencia ni retención de denegaciones (decisión de F10); las lecturas de estructura no se auditan; el registro no es a prueba de manipulación por el propietario de la base de datos (inmutabilidad fuerte es F10); no se muestran correos, solo ids de usuario.
 - Pruebas: `structure-audit.sql`, HTTP real (paginación, 401/403/422, denegación visible), e2e de la pantalla (API simulada).
 
+### Rebanada 11: pruebas de pantallas contra la API real (2026-12-09)
+
+Cierra el pendiente «las e2e usan una API simulada». `tests/e2e-real/structure.real.spec.ts` maneja las pantallas de configuración con un navegador real contra la web, la API y PostgreSQL reales (`playwright.real.config.ts`; semilla `tests/e2e-real/seed.sql`, paso nuevo en el job `infrastructure` de CI).
+- Recorre: sesión ausente, crear el primer campus sin suscripción (gracia), edificio, piso, unidad, turno, bloque (y su rechazo por traslape), excepción, desactivar con conflicto y sin él, reactivar, editar, catálogo (nivel, grado, conflicto al desactivar) y la auditoría con paginación.
+- Límites: el inicio de sesión se sustituye por una sesión de navegador sembrada (el inicio de sesión real está en `tests/integration/keycloak`). La API solo confía en un origen https, por lo que un proxy TLS desechable (`tests/e2e-real/tls-proxy.mjs`, certificado autofirmado de un día) antecede a la web; no se debilitó ninguna regla de origen. Los secretos de la sesión y de los roles de CI son constantes de CI sin valor fuera de ella.
+- Aún no cubre: denegaciones desde la interfaz, varios usuarios, ni concesiones de campus a otros roles (no existe pantalla).
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.

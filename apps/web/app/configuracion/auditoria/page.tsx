@@ -12,7 +12,7 @@ type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 const OPERATIONS: Record<string, string> = {
   "campus.create": "Crear campus", "building.create": "Crear edificio", "floor.create": "Crear piso", "unit.create": "Crear unidad",
   "shift.create": "Crear turno", "block.create": "Crear bloque", "exception.create": "Crear excepción", "level.create": "Crear nivel",
-  "program.create": "Crear programa", "grade.create": "Crear grado", "structure.set_active": "Activar o desactivar", "structure.update": "Editar",
+  "program.create": "Crear programa", "grade.create": "Crear grado", "structure.set_active": "Activar o desactivar", "structure.update": "Editar", "planning.create": "Crear periodo, materia o docente", "planning.update": "Editar periodo, materia o docente", "planning.set_active": "Activar o desactivar materia o docente", "planning.period_status": "Cambiar estado de periodo",
 };
 
 export default function StructureAuditPage() {
