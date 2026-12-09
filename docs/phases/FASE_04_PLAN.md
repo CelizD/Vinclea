@@ -12,7 +12,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 | 4 | Operaciones de servidor para turnos, bloques semanales y excepciones fechadas (`create_campus_shift`, `create_schedule_block`, `create_calendar_exception`) | **Hecha** (migración `20261209040000_calendar_operations`, prueba `calendar-operations.sql`, wrappers). Pendiente: editar/eliminar, vigencias por periodo |
 | 5 | API HTTP de creación (`InstitutionStructureController`, 9 rutas) + contrato `docs/contracts/F04_STRUCTURE.openapi.yaml` | **Hecha** (parsers en `apps/api/src/structure/input.ts`, pruebas unitarias y HTTP). Pendiente: lecturas (GET), edición y desactivación |
 | 6 | Rutas de lectura (`GET /me/structure-scope`, `…/campuses/{id}/structure`, `…/academic/catalog`) y pantallas `/configuracion/campus` y `/configuracion/catalogo` | **Hecha** (migración `20261209050000_structure_reads`, pruebas `structure-reads.sql`, HTTP y 7 e2e con API simulada). Pendiente: edición/desactivación, paginación de listas grandes |
-| 7 | Criterios de aceptación F04 y trazabilidad | Pendiente |
+| 7 | Criterios de aceptación F04 y trazabilidad | **Hecha como borrador** (`FASE_04_ACCEPTANCE.md`, "Avance F04" en la matriz). La fase sigue abierta: cierre solo con autorización del propietario |
 
 ## Rebanada 1: reglas cubiertas
 
