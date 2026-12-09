@@ -446,3 +446,53 @@ export async function createInstitutionCampus(client: PrismaClient, digest: stri
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome | "not_entitled" | "limit_reached"; campus?: Prisma.JsonValue } }>>`SELECT public.create_institution_campus(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
   return rows[0]?.result;
 }
+
+// F07: scheduling snapshots and solver jobs. The runner functions (claim/finish) take no session: only the API process calls them.
+type SchedulingResult<K extends string> = { outcome: StructureOutcome } & { [key in K]?: Prisma.JsonValue };
+
+export async function createSchedulingSnapshot(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'snapshot'> }>>`SELECT public.create_scheduling_snapshot(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSchedulingSnapshots(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'snapshots'> }>>`SELECT public.read_scheduling_snapshots(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSchedulingSnapshot(client: PrismaClient, digest: string, tenantId: string, campusId: string, snapshotId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'snapshot'> }>>`SELECT public.read_scheduling_snapshot(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${snapshotId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createSchedulingJob(client: PrismaClient, digest: string, tenantId: string, campusId: string, snapshotId: string, input: { timeLimitSeconds: number; seed: number; requireComplete: boolean }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'job'> }>>`SELECT public.create_scheduling_job(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${snapshotId}::uuid, ${input.timeLimitSeconds}::integer, ${input.seed}::integer, ${input.requireComplete}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function cancelSchedulingJob(client: PrismaClient, digest: string, tenantId: string, campusId: string, jobId: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'job'> }>>`SELECT public.cancel_scheduling_job(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${jobId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSchedulingJobs(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'jobs'> }>>`SELECT public.read_scheduling_jobs(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSchedulingJob(client: PrismaClient, digest: string, tenantId: string, campusId: string, jobId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'job'> }>>`SELECT public.read_scheduling_job(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${jobId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function claimSchedulingJob(client: PrismaClient, tenantId: string, jobId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'work'> }>>`SELECT public.claim_scheduling_job(${tenantId}::uuid, ${jobId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function finishSchedulingJob(client: PrismaClient, tenantId: string, jobId: string, input: { solverStatus: string | null; completeness: string | null; result: Prisma.JsonValue | null; validation: Prisma.JsonValue | null; failure: string | null }) {
+  const result = input.result === null ? null : JSON.stringify(input.result);
+  const validation = input.validation === null ? null : JSON.stringify(input.validation);
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome } }>>`SELECT public.finish_scheduling_job(${tenantId}::uuid, ${jobId}::uuid, ${input.solverStatus}, ${input.completeness}, ${result}::jsonb, ${validation}::jsonb, ${input.failure}) AS result`;
+  return rows[0]?.result;
+}

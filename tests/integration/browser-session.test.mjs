@@ -3,6 +3,7 @@ import process from "node:process";
 import { Buffer } from "node:buffer";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { URL, URLSearchParams } from "node:url";
 import main from "../../apps/api/dist/main.js";
 import auth from "../../apps/api/dist/auth/http.js";
@@ -33,7 +34,11 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   let subject = "ci-subject";
   let email;
   let emailVerified;
+  // Fake scheduler service for F07: the mode decides what the "solver" answers; `gate` holds a job in `running`.
+  const scheduler = { mode: "ok", calls: [], gate: null };
   const runtime = auth.createAuthRuntime({
+    SCHEDULER_URL: "https://scheduler.invalid",
+    SCHEDULER_TOKEN: "ci-scheduler-token-0123456789",
     VINCLEA_AUTH_ENABLED: "true",
     VINCLEA_BROWSER_ORIGIN: trustedOrigin,
     OIDC_INTROSPECTION_URL: issuer + "/introspect",
@@ -84,6 +89,15 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
           active: new URLSearchParams(init.body).get("token") === "fixture-access",
           iss: issuer, aud: "vinclea-ci", sub: subject, exp: now + 120, amr: ["pwd", "otp"],
         });
+      case "/v1/solve": {
+        scheduler.calls.push({ authorization: init.headers.authorization, body: JSON.parse(init.body) });
+        if (scheduler.gate) await scheduler.gate;
+        if (scheduler.mode === "down") throw new Error("connection refused");
+        if (scheduler.mode === "http500") return new Response(null, { status: 500 });
+        if (scheduler.mode === "malformed") return Response.json({ nothing: true });
+        const result = { jobStatus: "completed", solverStatus: "feasible", completeness: "partial", placements: [], unplaced: [], score: 0, solver: "fake", stats: {} };
+        return Response.json({ result, validation: { valid: scheduler.mode !== "invalid", violations: scheduler.mode === "invalid" ? [{ code: "teacher_overlap" }] : [] }, solverVersion: "fake" });
+      }
       default:
         return new Response(null, { status: 404 });
     }
@@ -546,7 +560,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"scheduling:manage"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -564,7 +578,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -949,6 +963,82 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(plan.plan.needs[0].requiresAccessible, true);
       assert.equal((await get(`/institutions/${fixture(2)}${spBase}/plan/${fixture(999)}`)).status, 404);
       assert.equal((await get(`/institutions/${fixture(2)}${spBase}/plan/x`)).status, 422);
+      // F07: scheduling snapshots and generation jobs (the solver is a fake service; the real engine is covered by pytest).
+      const schedBase = `/scheduling/campuses/${fixture(4)}`;
+      const schedRead = (suffix, session = elevatedCookie) => get(`/institutions/${fixture(2)}${schedBase}${suffix}`, session);
+      const waitJob = async (id, wanted) => {
+        for (let i = 0; i < 100; i++) {
+          const job = (await (await schedRead(`/jobs/${id}`)).json()).job;
+          if (wanted.includes(job.jobStatus)) return job;
+          await sleep(50);
+        }
+        throw new Error("job did not settle");
+      };
+      assert.equal((await send(`${schedBase}/periods/${periodB.id}/snapshots`, {}, "ss-0", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(`${schedBase}/periods/${periodB.id}/snapshots`, { extra: 1 }, "ss-0")).status, 422);
+      assert.equal((await send(`${schedBase}/periods/${periodB.id}/snapshots`, {}, "ss-0", { session: "" })).status, 401);
+      assert.equal((await send(`${schedBase}/periods/${periodB.id}/snapshots`, {}, "ss-0", { tenant: 3 })).status, 403);
+      assert.equal((await send(`${schedBase}/periods/${fixture(999)}/snapshots`, {}, "ss-0")).status, 404);
+      const snapCreated = await send(`${schedBase}/periods/${periodB.id}/snapshots`, {}, "ss-1");
+      assert.equal(snapCreated.status, 201);
+      const snap = await snapCreated.json();
+      assert.deepEqual(await (await send(`${schedBase}/periods/${periodB.id}/snapshots`, {}, "ss-1")).json(), snap);
+      assert.equal((await (await schedRead(`/periods/${periodB.id}/snapshots`)).json()).snapshots.length, 1);
+      const snapDoc = (await (await schedRead(`/snapshots/${snap.id}`)).json()).snapshot;
+      assert.equal(snapDoc.document.schemaVersion, 1);
+      assert.equal((await schedRead(`/snapshots/${fixture(999)}`)).status, 404);
+      assert.equal((await schedRead(`/snapshots/x`)).status, 422);
+      assert.equal((await schedRead(`/periods/${periodB.id}/snapshots`, "")).status, 401);
+      // Jobs: bounded parameters, idempotent creation, honest states and a validator verdict before anything is stored.
+      const jobsPath = `${schedBase}/snapshots/${snap.id}/jobs`;
+      const jobBody = { timeLimitSeconds: 5, seed: 1, requireComplete: false };
+      for (const bad of [{ ...jobBody, timeLimitSeconds: 0 }, { ...jobBody, timeLimitSeconds: 301 }, { ...jobBody, seed: -1 }, { ...jobBody, requireComplete: "no" }, { timeLimitSeconds: 5 }, { ...jobBody, extra: 1 }]) {
+        assert.equal((await send(jobsPath, bad, "sj-0")).status, 422);
+      }
+      assert.equal((await send(jobsPath, jobBody, "sj-0", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(jobsPath, jobBody, "sj-0", { tenant: 3 })).status, 403);
+      assert.equal((await send(`${schedBase}/snapshots/${fixture(999)}/jobs`, jobBody, "sj-0")).status, 404);
+      const jobCreated = await send(jobsPath, jobBody, "sj-1");
+      assert.equal(jobCreated.status, 201);
+      const job1 = await jobCreated.json();
+      assert.equal((await send(jobsPath, { ...jobBody, seed: 2 }, "sj-1")).status, 409);
+      const done = await waitJob(job1.id, ["completed", "failed"]);
+      assert.equal(done.jobStatus, "completed");
+      assert.equal(done.solverStatus, "feasible");
+      assert.equal(done.completeness, "partial");
+      assert.equal(scheduler.calls[0].authorization, "Bearer ci-scheduler-token-0123456789");
+      assert.equal(scheduler.calls[0].body.params.timeLimitSeconds, 5);
+      assert.equal(scheduler.calls[0].body.snapshot.schemaVersion, 1);
+      // A validator rejection, an unreachable service and a malformed answer all end `failed`: nothing is stored as a result.
+      for (const [mode, reason, n] of [["invalid", "validator_rejected_solution", 2], ["down", "scheduler_unreachable", 3], ["http500", "scheduler_http_500", 4], ["malformed", "scheduler_malformed_response", 5]]) {
+        scheduler.mode = mode;
+        const failedJob = await (await send(jobsPath, jobBody, `sj-${n}`)).json();
+        const settled = await waitJob(failedJob.id, ["completed", "failed"]);
+        assert.equal(settled.jobStatus, "failed");
+        assert.equal(settled.failure, reason);
+        assert.equal(settled.solverStatus, null);
+        assert.equal(settled.completeness, null);
+      }
+      scheduler.mode = "ok";
+      // Cancelling a running job: it never receives a result, even when the scheduler answers afterwards.
+      let release;
+      scheduler.gate = new Promise((resolve) => { release = resolve; });
+      const running = await (await send(jobsPath, jobBody, "sj-6")).json();
+      await waitJob(running.id, ["running"]);
+      assert.equal((await send(`${schedBase}/jobs/${running.id}/cancellation`, { extra: 1 }, "sj-7")).status, 422);
+      assert.equal((await send(`${schedBase}/jobs/${running.id}/cancellation`, {}, "sj-7", { tenant: 3 })).status, 403);
+      assert.equal((await send(`${schedBase}/jobs/${running.id}/cancellation`, {}, "sj-7")).status, 201);
+      release(); scheduler.gate = null;
+      await runtime.scheduler.idle();
+      const cancelled = (await (await schedRead(`/jobs/${running.id}`)).json()).job;
+      assert.equal(cancelled.jobStatus, "cancelled");
+      assert.equal(cancelled.solverStatus, null);
+      assert.equal((await send(`${schedBase}/jobs/${job1.id}/cancellation`, {}, "sj-8")).status, 409);
+      assert.equal((await send(`${schedBase}/jobs/${fixture(999)}/cancellation`, {}, "sj-9")).status, 404);
+      const jobList = (await (await schedRead(`/periods/${periodB.id}/jobs`)).json()).jobs;
+      assert.equal(jobList.length, 6);
+      assert.equal((await schedRead(`/jobs/${fixture(999)}`)).status, 404);
+      assert.equal((await schedRead(`/periods/${periodB.id}/jobs`, "")).status, 401);
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);
@@ -1018,7 +1108,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

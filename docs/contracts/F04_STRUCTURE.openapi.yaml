@@ -835,6 +835,68 @@ paths:
         "200": { description: "OK" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/snapshots:
+    get:
+      operationId: listSchedulingSnapshots
+      summary: "CANDIDATE (F07, permission scheduling:manage). Response { snapshots }, newest first."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createSchedulingSnapshot
+      summary: "CANDIDATE (F07). Empty body; idempotent by key; the same data yields the same snapshot (sha256 content hash). 201 { snapshot }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/snapshots/{snapshotId}:
+    get:
+      operationId: readSchedulingSnapshot
+      summary: "CANDIDATE (F07). Response { snapshot } with the frozen document."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/snapshots/{snapshotId}/jobs:
+    post:
+      operationId: createSchedulingJob
+      summary: "CANDIDATE (F07). Body { timeLimitSeconds 1..300, seed 0..2147483647, requireComplete }; 409 when 3 jobs are already queued or running. 201 { job } with jobStatus queued."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/jobs:
+    get:
+      operationId: listSchedulingJobs
+      summary: "CANDIDATE (F07). Jobs with jobStatus, solverStatus, completeness and stale (a newer snapshot exists); no result body."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/jobs/{jobId}:
+    get:
+      operationId: readSchedulingJob
+      summary: "CANDIDATE (F07). Job with result and validator verdict; stored only when the independent validator approved it. Nothing is published."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/jobs/{jobId}/cancellation:
+    post:
+      operationId: cancelSchedulingJob
+      summary: "CANDIDATE (F07). Empty body; only queued or running jobs; a cancelled job never receives a result; 409 otherwise."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

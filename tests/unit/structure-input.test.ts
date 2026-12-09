@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
   parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
-  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock,
+  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -203,5 +203,16 @@ describe("F04 structure input", () => {
       { kind: "CLASSROOM", preferredFloor: null, equipment: Array.from({ length: 21 }, (_, index) => ({ equipmentId: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`, quantity: 1 })) },
       { kind: "CLASSROOM", preferredFloor: null, equipment: [{ equipmentId: id, quantity: 1, x: 1 }] }])
       expect(() => parseSpaceRule(bad)).toThrow(PlatformInputError);
+  });
+
+  it("F07 job parameters are bounded and exact; actions take an empty object", () => {
+    const ok = { timeLimitSeconds: 30, seed: 7, requireComplete: true };
+    expect(parseSchedulingJob(ok)).toEqual(ok);
+    expect(parseSchedulingJob({ ...ok, timeLimitSeconds: 300, seed: 0 }).timeLimitSeconds).toBe(300);
+    for (const bad of [{ ...ok, timeLimitSeconds: 0 }, { ...ok, timeLimitSeconds: 301 }, { ...ok, timeLimitSeconds: 1.5 }, { ...ok, seed: -1 }, { ...ok, seed: 2147483648 },
+      { ...ok, requireComplete: "yes" }, { ...ok, requireComplete: 1 }, { timeLimitSeconds: 5, seed: 1 }, { ...ok, extra: 1 }, null, []])
+      expect(() => parseSchedulingJob(bad)).toThrow(PlatformInputError);
+    expect(parseEmpty({})).toEqual({});
+    for (const bad of [{ a: 1 }, null, [], "x"]) expect(() => parseEmpty(bad)).toThrow(PlatformInputError);
   });
 });

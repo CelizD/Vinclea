@@ -85,6 +85,10 @@ jobs:
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/assignment-suggestions.sql
       - name: Spaces SQL suite (F06)
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/spaces.sql
+      - name: Scheduling snapshots SQL suite (F07)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/scheduling-snapshots.sql
+      - name: Scheduling jobs SQL suite (F07)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/scheduling-jobs.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build
@@ -123,4 +127,7 @@ jobs:
       - run: pip install -r requirements.txt
         working-directory: apps/scheduler
       - run: pytest
+        working-directory: apps/scheduler
+      - name: Benchmark smoke (F07; measures, asserts no SLA)
+        run: python benchmark.py --scenario small --time-limit 5
         working-directory: apps/scheduler

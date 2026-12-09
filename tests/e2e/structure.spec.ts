@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -692,4 +692,50 @@ test("the space usage report keeps an invalid locked assignment visible and list
   await expect.poll(() => calls.some((call) => call.path.endsWith("/lock"))).toBe(true);
   expect(calls.find((call) => call.path.endsWith("/lock"))?.body).toEqual({ locked: false });
   expect(calls.find((call) => call.path.includes("/plan/"))?.path).toBe(`institutions/${id(1)}/spaces/campuses/${id(2)}/plan/${id(170)}`);
+});
+
+test("the schedule generation screen separates job, solver and completeness states and never claims publication", async ({ page }) => {
+  const periodId = id(180), snapshotId = id(181), failedId = id(182), doneId = id(183), runningId = id(184);
+  const params = { timeLimitSeconds: 30, seed: 0, requireComplete: false };
+  let jobs: unknown[] = [
+    { id: doneId, snapshotId, jobStatus: "completed", solverStatus: "feasible", completeness: "partial", params, failure: null, stale: true, createdAt: "2027-01-02T10:00:00Z" },
+    { id: failedId, snapshotId, jobStatus: "failed", solverStatus: null, completeness: null, params, failure: "validator_rejected_solution", stale: false, createdAt: "2027-01-02T09:00:00Z" },
+    { id: runningId, snapshotId, jobStatus: "running", solverStatus: null, completeness: null, params, failure: null, stale: false, createdAt: "2027-01-02T11:00:00Z" },
+  ];
+  const detail = { ...(jobs[0] as object), result: { placements: [], unplaced: [{ requirementId: "g1:s1", occurrence: 1, reason: "no_candidates" }], score: 0 }, validation: { valid: true, placed: 7, expected: 8, violations: [], warnings: [{ code: "unsupported_exceptions" }] } };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A", status: "ACTIVE" }], subjects: [], teachers: [], grades: [] } });
+    if (request.path.endsWith("/snapshots") && request.method === "GET") return json(route, 200, { snapshots: [{ id: snapshotId, contentHash: "abcdef0123456789", schemaVersion: 1, createdAt: "2027-01-02T08:00:00Z" }] });
+    if (request.path.endsWith("/snapshots/" + snapshotId + "/jobs")) return json(route, 201, { id: id(185) });
+    if (request.path.endsWith("/cancellation")) { jobs = jobs.filter((job) => (job as { id: string }).id !== runningId); return json(route, 201, { id: runningId }); }
+    if (request.path.endsWith("/jobs/" + doneId)) return json(route, 200, { job: detail });
+    if (request.path.endsWith("/jobs")) return json(route, 200, { jobs });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/horarios");
+  const list = page.getByRole("list", { name: "Trabajos" });
+  await expect(list).toContainText("terminado");
+  await expect(list).toContainText("Solver: factible (no se demostró que sea el mejor) · Completitud: parcial");
+  await expect(list).toContainText("obsoleto: hay una instantánea más nueva");
+  await expect(list).toContainText("El validador independiente rechazó la propuesta; se descartó.");
+  await expect(list).toContainText("en ejecución");
+  await page.getByRole("button", { name: `Ver resultado ${doneId}` }).click();
+  const result = page.getByLabel(`Resultado del trabajo ${doneId}`);
+  await expect(result).toContainText("Sesiones colocadas: 7 de 8");
+  await expect(result).toContainText("g1:s1 · sesión 2: ninguna opción cumple las reglas duras");
+  await expect(result).toContainText("no se publica ni se aplica");
+  await page.getByLabel("Tiempo máximo (segundos, 1–300)").fill("0");
+  await expect(page.getByRole("button", { name: /Generar horario con la instantánea/ })).toBeDisabled();
+  await page.getByLabel("Tiempo máximo (segundos, 1–300)").fill("45");
+  await page.getByLabel("Exigir horario completo").check();
+  await page.getByRole("button", { name: /Generar horario con la instantánea abcdef01/ }).click();
+  await expect.poll(() => calls.some((call) => call.method === "POST" && call.path.endsWith("/jobs"))).toBe(true);
+  const created = calls.find((call) => call.method === "POST" && call.path.endsWith("/jobs"));
+  expect(created?.path).toBe(`institutions/${id(1)}/scheduling/campuses/${id(2)}/snapshots/${snapshotId}/jobs`);
+  expect(created?.body).toEqual({ timeLimitSeconds: 45, seed: 0, requireComplete: true });
+  expect(created?.key).toMatch(/^[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: `Cancelar trabajo ${runningId}` }).click();
+  await expect.poll(() => calls.some((call) => call.path.endsWith("/cancellation"))).toBe(true);
+  await expect(list).not.toContainText("en ejecución");
 });
