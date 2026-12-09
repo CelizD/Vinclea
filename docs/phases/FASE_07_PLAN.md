@@ -1,6 +1,10 @@
 # FASE 07 — Motor de asignación (plan)
 
+<<<<<<< HEAD
 Issue de seguimiento: #8. Alcance: RF-05.01 a RF-05.07; BR-05, BR-06, BR-07, BR-08, BR-09, BR-11, BR-21, BR-23; `SCHEDULING_ENGINE.md` (v1.0 más adenda v1.1 candidata). Estado: **cerrada por instrucción expresa del propietario (2026-12-09)** (ver `FASE_07_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar. Depende de F04 (turnos, bloques), F05 (grupos, currículo, asignaciones docentes, disponibilidad, requisitos de sesión) y F06 (espacios, reglas de uso, asignaciones de laboratorio, reservas).
+=======
+Issue de seguimiento: #8. Alcance: RF-05.01 a RF-05.07; BR-05, BR-06, BR-07, BR-08, BR-09, BR-11, BR-21, BR-23; `SCHEDULING_ENGINE.md` (v1.0 más adenda v1.1 candidata). Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). Depende de F04 (turnos, bloques), F05 (grupos, currículo, asignaciones docentes, disponibilidad, requisitos de sesión) y F06 (espacios, reglas de uso, asignaciones de laboratorio, reservas).
+>>>>>>> 867d28e873498936a75034da57b98eaea9a425df
 
 ## Reglas que no se negocian
 - Reglas duras (docente, grupo y espacio sin solapamiento; disponibilidad; turno; capacidad; equipamiento; tipo; accesibilidad; reservas y bloqueos; bloques consecutivos; laboratorios bloqueados) **no se relajan por puntuación** (BR-11).
@@ -28,7 +32,11 @@ Issue de seguimiento: #8. Alcance: RF-05.01 a RF-05.07; BR-05, BR-06, BR-07, BR-
 | 5 | Benchmark (caso 131 grupos / 69 espacios y escenarios pequeños) y pantalla de resultados | Implementada (candidata) |
 
 ## Estado de la fase
+<<<<<<< HEAD
 Rebanadas 1 a 5 implementadas como **candidatas**. Fase **cerrada** por instrucción expresa del propietario el 2026-12-09; el cierre no aprueba las decisiones candidatas.
+=======
+Rebanadas 1 a 5 implementadas como **candidatas**, sin cerrar la fase ni aprobar decisiones (corresponde al propietario).
+>>>>>>> 867d28e873498936a75034da57b98eaea9a425df
 - Datos: migraciones `20261209190000_scheduling_snapshots` y `20261209200000_scheduling_jobs`; permiso candidato `scheduling:manage` (rol `institution-admin`); suites `scheduling-snapshots.sql` y `scheduling-jobs.sql`.
 - Motor: `apps/scheduler/validator.py` (independiente, sin OR-Tools ni código del solver), `solver.py` (CP-SAT más una fase constructiva) y `benchmark.py`; pruebas `test_engine.py`.
 - Servicio: `POST /v1/solve` y `POST /v1/validate` protegidos con `SCHEDULER_TOKEN` (503 sin token configurado, 401 con token incorrecto).
