@@ -449,3 +449,66 @@ test("curriculum sets sessions per week and minutes per grade and subject", asyn
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
   expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/activation`);
 });
+
+test("assignments tie a teacher to a group; a joint session needs explicit groups with the same subject and teacher", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(100), code: "2027-A", name: "A", status: "ACTIVE" }],
+    subjects: [{ id: id(101), code: "MAT", name: "Mate", active: true }],
+    teachers: [{ id: id(102), code: "D1", name: "Docente 1", active: true }, { id: id(103), code: "D2", name: "Docente 2", active: true }],
+    grades: [],
+  };
+  const groups = [1, 2, 3].map((n) => ({ id: id(110 + n), periodId: id(100), code: `1${"ABC"[n - 1]}`, size: 10 * n, active: true }));
+  const assignment = (n: number, teacher: number) => ({ id: id(120 + n), periodId: id(100), groupId: id(110 + n), subjectId: id(101), teacherId: id(teacher), active: true });
+  const plan = { assignments: [assignment(1, 102), assignment(2, 102), assignment(3, 103)], jointSessions: [] as unknown[] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.endsWith("/teaching-plan")) return json(route, 200, { plan });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/asignaciones");
+  const base = `institutions/${id(1)}/academic/planning/campuses/${id(2)}`;
+  await expect(page.getByRole("listitem").filter({ hasText: "Grupo 1C" })).toContainText("docente D2");
+  const joint = page.getByRole("form", { name: "Crear sesión conjunta" });
+  await joint.getByLabel("Periodo").selectOption(id(100));
+  await joint.getByLabel("Materia").selectOption(id(101));
+  await joint.getByLabel("Docente").selectOption(id(102));
+  // Only the groups assigned to that teacher are offered; group 1C (other teacher) is not.
+  await expect(joint.getByRole("checkbox")).toHaveCount(2);
+  await expect(joint.getByText("1C")).toHaveCount(0);
+  await joint.getByLabel("Código").fill("TC");
+  await joint.getByRole("checkbox").first().check();
+  await joint.getByRole("button", { name: "Crear sesión conjunta" }).click();
+  await expect(page.getByText("al menos dos grupos")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await joint.getByRole("checkbox").nth(1).check();
+  await joint.getByRole("button", { name: "Crear sesión conjunta" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  const posted = calls.find((call) => call.method === "POST");
+  expect(posted?.path).toBe(`${base}/joint-sessions`);
+  expect(posted?.body).toEqual({ periodId: id(100), subjectId: id(101), teacherId: id(102), code: "TC", groupIds: [id(111), id(112)] });
+  expect(posted?.key).toBeTruthy();
+  // Assigning posts group, subject and teacher; deactivating an assignment uses its own route.
+  const form = page.getByRole("form", { name: "Asignar docente a un grupo" });
+  await form.getByLabel("Grupo").selectOption(id(113));
+  await form.getByLabel("Materia").selectOption(id(101));
+  await form.getByLabel("Docente").selectOption(id(102));
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(2);
+  expect(calls.filter((call) => call.method === "POST")[1].body).toEqual({ groupId: id(113), subjectId: id(101), teacherId: id(102) });
+  await page.getByRole("button", { name: "Desactivar asignación 1A MAT" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`${base}/assignments/${id(121)}/activation`);
+});
+
+test("planning screens offer nothing without the planning permission", async ({ page }) => {
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope"
+    ? json(route, 200, { institutions: [{ ...scope.institutions[0], canPlan: false }] }) : json(route, 403, {})));
+  await page.goto("/configuracion/asignaciones");
+  await expect(page.getByText("No tienes permiso para administrar asignaciones")).toBeVisible();
+  await page.goto("/configuracion/grupos");
+  await expect(page.getByText("No tienes permiso para administrar grupos")).toBeVisible();
+  await page.goto("/configuracion/curriculo");
+  await expect(page.getByText("No tienes permiso para administrar el currículo")).toBeVisible();
+});

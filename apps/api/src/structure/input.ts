@@ -163,3 +163,17 @@ export function parseCurriculum(body: unknown) {
     sessionMinutes: boundedInteger(input.sessionMinutes, "sessionMinutes", 15, 240),
   };
 }
+
+export function parseAssignment(body: unknown) {
+  const input = record(body, ["groupId", "subjectId", "teacherId"]);
+  return { groupId: parseInstitutionId(input.groupId), subjectId: parseInstitutionId(input.subjectId), teacherId: parseInstitutionId(input.teacherId) };
+}
+
+/** A joint session links 2 to 20 distinct groups; the database verifies assignments, campus and period. */
+export function parseJointSession(body: unknown) {
+  const input = record(body, ["periodId", "subjectId", "teacherId", "code", "groupIds"]);
+  if (!Array.isArray(input.groupIds) || input.groupIds.length < 2 || input.groupIds.length > 20) fail("groupIds");
+  const groupIds = input.groupIds.map((value) => parseInstitutionId(value));
+  if (new Set(groupIds).size !== groupIds.length) fail("groupIds");
+  return { periodId: parseInstitutionId(input.periodId), subjectId: parseInstitutionId(input.subjectId), teacherId: parseInstitutionId(input.teacherId), code: code(input.code), groupIds };
+}

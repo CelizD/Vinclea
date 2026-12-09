@@ -228,6 +228,34 @@ export async function readCurriculum(client: PrismaClient, digest: string, tenan
   return rows[0]?.result;
 }
 
+// F05 slice 3: teaching assignments and explicit joint sessions.
+type AssignmentResult = { outcome: StructureOutcome; assignment?: Prisma.JsonValue };
+
+export async function setTeachingAssignment(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { groupId: string; subjectId: string; teacherId: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: AssignmentResult }>>`SELECT public.set_teaching_assignment(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.groupId}::uuid, ${input.subjectId}::uuid, ${input.teacherId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setAssignmentActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, assignmentId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: AssignmentResult }>>`SELECT public.set_assignment_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${assignmentId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createJointSession(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { periodId: string; subjectId: string; teacherId: string; code: string; groupIds: string[] }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; joint?: Prisma.JsonValue } }>>`SELECT public.create_joint_session(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.periodId}::uuid, ${input.subjectId}::uuid, ${input.teacherId}::uuid, ${input.code}, ${JSON.stringify(input.groupIds)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setJointSessionActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, jointId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; joint?: Prisma.JsonValue } }>>`SELECT public.set_joint_session_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${jointId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readTeachingPlan(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; plan?: Prisma.JsonValue } }>>`SELECT public.read_teaching_plan(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;

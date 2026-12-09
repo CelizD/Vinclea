@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
-  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -119,5 +119,18 @@ describe("F04 structure input", () => {
     for (const bad of [{ ...entry, sessionsPerWeek: 0 }, { ...entry, sessionsPerWeek: 21 }, { ...entry, sessionMinutes: 14 }, { ...entry, sessionMinutes: 241 },
       { ...entry, sessionMinutes: 45.5 }, { ...entry, subjectId: "x" }, { gradeId: id }, { ...entry, extra: true }])
       expect(() => parseCurriculum(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 assignments and joint sessions", () => {
+    const other = "00000000-0000-4000-9000-000000000002";
+    const assignment = { groupId: id, subjectId: id, teacherId: id };
+    expect(parseAssignment(assignment)).toEqual(assignment);
+    for (const bad of [{ groupId: id, subjectId: id }, { ...assignment, teacherId: "x" }, { ...assignment, extra: 1 }, { ...assignment, groupId: null }, null, []])
+      expect(() => parseAssignment(bad)).toThrow(PlatformInputError);
+    const joint = { periodId: id, subjectId: id, teacherId: id, code: " TC ", groupIds: [id, other] };
+    expect(parseJointSession(joint)).toEqual({ ...joint, code: "TC" });
+    for (const bad of [{ ...joint, groupIds: [id] }, { ...joint, groupIds: [id, id] }, { ...joint, groupIds: [id, "x"] }, { ...joint, groupIds: "a" },
+      { ...joint, groupIds: Array.from({ length: 21 }, (_, i) => `00000000-0000-4000-9000-${String(i + 10).padStart(12, "0")}`) }, { ...joint, code: "" }, { ...joint, extra: 1 }, { ...joint, periodId: undefined }])
+      expect(() => parseJointSession(bad)).toThrow(PlatformInputError);
   });
 });
