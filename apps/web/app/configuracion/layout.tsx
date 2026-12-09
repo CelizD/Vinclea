@@ -13,6 +13,7 @@ const sections = [
   { href: "/configuracion/preparacion", label: "Preparación" },
   { href: "/configuracion/espacios", label: "Espacios" },
   { href: "/configuracion/uso-espacios", label: "Uso de espacios" },
+  { href: "/configuracion/horarios", label: "Generación de horarios" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

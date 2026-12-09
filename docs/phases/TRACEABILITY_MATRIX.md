@@ -75,3 +75,15 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-04.03 restricciones por materia, carrera, tipo y accesibilidad | regla de uso por currículo (tipo, equipamiento, piso preferido) y necesidad de accesibilidad por grupo, sin diagnósticos | Implementado (candidato); el piso preferido solo se guarda |
 | RF-04.04 asignación manual y bloqueo de laboratorios | `set_space_assignment`, bloqueo, `read_space_plan` con asignaciones inválidas y faltantes | Implementado (candidato); la conservación por el motor corresponde a F07 |
 | BR-07, BR-08, BR-09 | `space_fit_issues` valida capacidad, tipo, equipo y accesibilidad; una asignación bloqueada no se reemplaza ni desactiva | Implementado (candidato) |
+
+## Avance F07 (borrador, sin cerrar)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-05.01, RF-05.06 entrada versionada y reproducible | `create_scheduling_snapshot` (hash sha256, inmutable, idempotente); `scheduling-snapshots.sql`, HTTP | Implementado (candidato) |
+| RF-05.02, RF-05.07 trabajos, cancelación, obsolescencia | `scheduling_jobs`, `create/cancel/read_scheduling_job(s)`, límite de 3 activos; `scheduling-jobs.sql`, HTTP, e2e | Implementado (candidato); sin expiración de trabajos colgados |
+| RF-05.03 reglas duras y validador independiente | `apps/scheduler/validator.py`, `solver.py`; `test_engine.py` | Implementado (candidato); excepciones fechadas no resueltas |
+| RF-05.04, RF-05.05 estados honestos y explicaciones | `jobStatus`/`solverStatus`/`completeness`, `unplaced` con causa; el resultado solo se guarda si el validador lo aprueba | Implementado (candidato) |
+| BR-11 reglas duras no se relajan | el solver nunca coloca fuera de candidatos; pruebas de piso preferido como preferencia | Implementado (candidato) |
+| RF-05 benchmark | `apps/scheduler/benchmark.py`, `FASE_07_PLAN.md` | Medido en sintético; sin SLA |
+

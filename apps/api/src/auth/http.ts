@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Put, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,8 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty } from "../structure/input";
+import { createSchedulingRunner } from "../scheduling/runner";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,9 +58,12 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
     clientId: required("OIDC_BROWSER_CLIENT_ID"),
     clientSecret: required("OIDC_BROWSER_CLIENT_SECRET"),
   }, createOidcTransactionStore(authClient), request);
+  const schedulerUrl = env.SCHEDULER_URL?.trim(), schedulerToken = env.SCHEDULER_TOKEN?.trim();
+  const scheduler = createSchedulingRunner(authClient, schedulerUrl && schedulerToken ? { url: schedulerUrl, token: schedulerToken } : null, request);
   return {
     origin,
     oidc,
+    scheduler,
     sessions: createSessionService(createSessionStore(authClient)),
     identify: (token: string, expectedSubject: string) =>
       resolveIdentity(token, config, (issuer, subject) =>
@@ -166,6 +170,13 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       spaceAssign: (secret: string, t: string, campus: string, input: ReturnType<typeof parseSpaceAssignment>, key: string) => setSpaceAssignment(authClient, sessionDigest(secret), t, campus, input, key),
       spaceAssignLock: (secret: string, t: string, campus: string, assignment: string, locked: boolean, key: string) => setSpaceAssignmentLock(authClient, sessionDigest(secret), t, campus, assignment, locked, key),
       spaceAssignActive: (secret: string, t: string, campus: string, assignment: string, active: boolean, key: string) => setSpaceAssignmentActive(authClient, sessionDigest(secret), t, campus, assignment, active, key),
+      snapshotCreate: (secret: string, t: string, campus: string, period: string, key: string) => createSchedulingSnapshot(authClient, sessionDigest(secret), t, campus, period, key),
+      snapshots: (secret: string, t: string, campus: string, period: string) => readSchedulingSnapshots(authClient, sessionDigest(secret), t, campus, period),
+      snapshot: (secret: string, t: string, campus: string, snapshot: string) => readSchedulingSnapshot(authClient, sessionDigest(secret), t, campus, snapshot),
+      jobCreate: (secret: string, t: string, campus: string, snapshot: string, input: ReturnType<typeof parseSchedulingJob>, key: string) => createSchedulingJob(authClient, sessionDigest(secret), t, campus, snapshot, input, key),
+      jobCancel: (secret: string, t: string, campus: string, job: string, key: string) => cancelSchedulingJob(authClient, sessionDigest(secret), t, campus, job, key),
+      jobs: (secret: string, t: string, campus: string, period: string) => readSchedulingJobs(authClient, sessionDigest(secret), t, campus, period),
+      job: (secret: string, t: string, campus: string, job: string) => readSchedulingJob(authClient, sessionDigest(secret), t, campus, job),
       requirements: (secret: string, t: string, campus: string, period: string) => readSessionRequirements(authClient, sessionDigest(secret), t, campus, period),
       curriculumBlocks: (secret: string, t: string, entry: string, blocks: number, key: string) =>
         setCurriculumBlocks(authClient, sessionDigest(secret), t, entry, blocks, key),
@@ -811,6 +822,54 @@ export class InstitutionStructureController {
   @Header("Cache-Control", "private, no-store")
   sessionRequirements(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
     return this.read(cookie, { tenantId, campusId, periodId }, "readiness", (secret, id) => this.auth.structure.requirements(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  // F07: snapshots and generation jobs. Results are evidence for a later explicit publication; nothing is published here.
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/snapshots")
+  @Header("Cache-Control", "private, no-store")
+  listSchedulingSnapshots(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "snapshots", (secret, id) => this.auth.structure.snapshots(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/snapshots")
+  @Header("Cache-Control", "private, no-store")
+  createSnapshot(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown, @Body() body: unknown) {
+    return this.mutate("snapshot", { cookie, origin, site, key }, { tenantId, campusId, periodId }, body, parseEmpty,
+      (secret, id, _input, k) => this.auth.structure.snapshotCreate(secret, id.tenantId, id.campusId, id.periodId, k));
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/snapshots/:snapshotId")
+  @Header("Cache-Control", "private, no-store")
+  readSnapshot(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("snapshotId") snapshotId: unknown) {
+    return this.read(cookie, { tenantId, campusId, snapshotId }, "snapshot", (secret, id) => this.auth.structure.snapshot(secret, id.tenantId, id.campusId, id.snapshotId));
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/jobs")
+  @Header("Cache-Control", "private, no-store")
+  listSchedulingJobs(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "jobs", (secret, id) => this.auth.structure.jobs(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/jobs/:jobId")
+  @Header("Cache-Control", "private, no-store")
+  readJob(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("jobId") jobId: unknown) {
+    return this.read(cookie, { tenantId, campusId, jobId }, "job", (secret, id) => this.auth.structure.job(secret, id.tenantId, id.campusId, id.jobId));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/snapshots/:snapshotId/jobs")
+  @Header("Cache-Control", "private, no-store")
+  async createJob(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("snapshotId") snapshotId: unknown, @Body() body: unknown) {
+    const job = await this.mutate("job", { cookie, origin, site, key }, { tenantId, campusId, snapshotId }, body, parseSchedulingJob,
+      (secret, id, input, k) => this.auth.structure.jobCreate(secret, id.tenantId, id.campusId, id.snapshotId, input, k)) as { id?: string; jobStatus?: string };
+    if (job?.id && job.jobStatus === "queued") this.auth.scheduler.start(parseInstitutionId(tenantId), job.id);
+    return job;
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/jobs/:jobId/cancellation")
+  @Header("Cache-Control", "private, no-store")
+  cancelJob(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("jobId") jobId: unknown, @Body() body: unknown) {
+    return this.mutate("job", { cookie, origin, site, key }, { tenantId, campusId, jobId }, body, parseEmpty,
+      (secret, id, _input, k) => this.auth.structure.jobCancel(secret, id.tenantId, id.campusId, id.jobId, k));
   }
 
   @Get("institutions/:tenantId/spaces/campuses/:campusId")

@@ -293,3 +293,17 @@ export function parseLock(body: unknown) {
   const input = record(body, ["locked"]);
   return { locked: flag(input.locked, "locked") };
 }
+
+// F07: an empty JSON object; the action is the route itself.
+export function parseEmpty(body: unknown) { return record(body, []); }
+
+/** Solver parameters. The limit is a bounded wall-clock budget (1..300 s), never a claim about feasibility (BR-11). */
+export function parseSchedulingJob(body: unknown) {
+  const input = record(body, ["timeLimitSeconds", "seed", "requireComplete"]);
+  if (typeof input.requireComplete !== "boolean") fail("requireComplete");
+  return {
+    timeLimitSeconds: boundedInteger(input.timeLimitSeconds, "timeLimitSeconds", 1, 300),
+    seed: boundedInteger(input.seed, "seed", 0, 2147483647),
+    requireComplete: input.requireComplete,
+  };
+}
