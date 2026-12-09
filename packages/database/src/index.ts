@@ -128,3 +128,72 @@ export async function manageInstitutionInvitation(client: PrismaClient, digest: 
   const rows = await client.$queryRaw<Array<{result: {outcome: string; invitationId?: string; previousInvitationId?: string | null; status?: "PENDING" | "REVOKED"}}>>`SELECT public.manage_institution_invitation(${digest}, ${id}::uuid, ${action}, ${key}) AS result`;
   return rows[0]?.result;
 }
+
+// F04: campus structure operations. Authorization (session, membership, permission,
+// campus grant, MFA) is decided in PostgreSQL; callers pass the session digest only.
+export type StructureOutcome = "ok" | "invalid" | "forbidden" | "conflict" | "duplicate" | "not_found";
+
+export async function createCampusBuilding(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; building?: Prisma.JsonValue } }>>`SELECT public.create_campus_building(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createCampusFloor(client: PrismaClient, digest: string, tenantId: string, campusId: string, buildingId: string, input: { level: number; label: string; accessible: boolean }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; floor?: Prisma.JsonValue } }>>`SELECT public.create_campus_floor(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${buildingId}::uuid, ${input.level}::integer, ${input.label}, ${input.accessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+// F04: academic structure operations (levels, programs, grades, campus units).
+export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicProgram(client: PrismaClient, digest: string, tenantId: string, levelId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; program?: Prisma.JsonValue } }>>`SELECT public.create_academic_program(${digest}, ${tenantId}::uuid, ${levelId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicGrade(client: PrismaClient, digest: string, tenantId: string, levelId: string, programId: string | null, input: { code: string; name: string; position: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; grade?: Prisma.JsonValue } }>>`SELECT public.create_academic_grade(${digest}, ${tenantId}::uuid, ${levelId}::uuid, ${programId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicUnit(client: PrismaClient, digest: string, tenantId: string, campusId: string, parentId: string | null, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; unit?: Prisma.JsonValue } }>>`SELECT public.create_academic_unit(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${parentId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+// F04: calendar operations. Times are "HH:MM[:SS]" in the institution timezone; dates are ISO.
+export type CalendarOutcome = StructureOutcome | "overlap";
+
+export async function createCampusShift(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; shift?: Prisma.JsonValue } }>>`SELECT public.create_campus_shift(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createScheduleBlock(client: PrismaClient, digest: string, tenantId: string, campusId: string, shiftId: string, input: { weekday: number; start: string; end: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; block?: Prisma.JsonValue } }>>`SELECT public.create_schedule_block(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shiftId}::uuid, ${input.weekday}::integer, ${input.start}, ${input.end}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createCalendarException(client: PrismaClient, digest: string, tenantId: string, campusId: string, shiftId: string | null, input: { date: string; kind: "NO_CLASSES" | "REPLACE"; reason: string; blocks: Array<{ start: string; end: string }> }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; exception?: Prisma.JsonValue } }>>`SELECT public.create_calendar_exception(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shiftId}::uuid, ${input.date}::date, ${input.kind}, ${input.reason}, ${JSON.stringify(input.blocks)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+// F04: read side. Same server-side authorization as the write operations.
+export async function readMyStructureScope(client: PrismaClient, digest: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden"; institutions?: Prisma.JsonValue } }>>`SELECT public.read_my_structure_scope(${digest}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readCampusStructure(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden" | "invalid"; structure?: Prisma.JsonValue } }>>`SELECT public.read_campus_structure(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readAcademicCatalog(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden" | "invalid"; levels?: Prisma.JsonValue } }>>`SELECT public.read_academic_catalog(${digest}, ${tenantId}::uuid) AS result`;
+  return rows[0]?.result;
+}

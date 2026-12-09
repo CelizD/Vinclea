@@ -55,6 +55,7 @@ model Tenant {
   academicPeriods AcademicPeriod[]
   academicSubjects AcademicSubject[]
   academicTeachers AcademicTeacher[]
+  academicLevels AcademicLevel[]
   institutionInvitations InstitutionInvitation[]
   platformEdits PlatformInstitutionEdit[]
   platformStatusChanges PlatformStatusChange[]
@@ -122,6 +123,9 @@ model Campus {
   grants CampusGrant[]
   buildings Building[]
   academicGroups AcademicGroup[]
+  academicUnits AcademicUnit[]
+  shifts Shift[]
+  calendarExceptions CalendarException[]
   @@unique([tenantId,id])
   @@unique([tenantId,code])
   @@map("campuses")
@@ -492,4 +496,118 @@ model InstitutionInvitationAction {
   invitation InstitutionInvitation @relation(fields: [invitationId], references: [id], onDelete: Restrict)
   @@id([actorId, requestKey])
   @@map("institution_invitation_actions")
+}
+
+// F04 — academic structure and calendar. Optional composite FKs (program_id,
+// parent_id, calendar_exceptions.shift_id) exist in SQL; Prisma cannot model
+// them next to the required tenant_id, so only the scalar columns are mapped.
+model AcademicLevel {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  code String
+  name String
+  position Int
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  programs AcademicProgram[]
+  grades AcademicGrade[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("academic_levels")
+}
+
+model AcademicProgram {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  levelId String @map("level_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  level AcademicLevel @relation(fields: [tenantId, levelId], references: [tenantId, id], onDelete: Restrict)
+  @@unique([tenantId, id])
+  @@unique([tenantId, levelId, id])
+  @@unique([tenantId, code])
+  @@map("academic_programs")
+}
+
+model AcademicGrade {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  levelId String @map("level_id") @db.Uuid
+  programId String? @map("program_id") @db.Uuid
+  code String
+  name String
+  position Int
+  level AcademicLevel @relation(fields: [tenantId, levelId], references: [tenantId, id], onDelete: Restrict)
+  @@unique([tenantId, id])
+  @@unique([tenantId, levelId, code])
+  @@index([tenantId, levelId])
+  @@map("academic_grades")
+}
+
+model AcademicUnit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  parentId String? @map("parent_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  campus Campus @relation(fields: [tenantId, campusId], references: [tenantId, id], onDelete: Restrict)
+  @@unique([tenantId, campusId, id])
+  @@unique([tenantId, campusId, code])
+  @@index([tenantId, campusId, parentId])
+  @@map("academic_units")
+}
+
+model Shift {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  code String
+  name String
+  active Boolean @default(true)
+  campus Campus @relation(fields: [tenantId, campusId], references: [tenantId, id], onDelete: Restrict)
+  blocks ScheduleBlock[]
+  @@unique([tenantId, campusId, id])
+  @@unique([tenantId, campusId, code])
+  @@map("shifts")
+}
+
+model ScheduleBlock {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  shiftId String @map("shift_id") @db.Uuid
+  weekday Int @db.SmallInt
+  startsAt DateTime @map("starts_at") @db.Time(0)
+  endsAt DateTime @map("ends_at") @db.Time(0)
+  shift Shift @relation(fields: [tenantId, campusId, shiftId], references: [tenantId, campusId, id], onDelete: Restrict)
+  @@unique([tenantId, campusId, id])
+  @@map("schedule_blocks")
+}
+
+model CalendarException {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  shiftId String? @map("shift_id") @db.Uuid
+  exceptionDate DateTime @map("exception_date") @db.Date
+  kind String
+  reason String
+  campus Campus @relation(fields: [tenantId, campusId], references: [tenantId, id], onDelete: Restrict)
+  blocks CalendarExceptionBlock[]
+  @@unique([tenantId, campusId, id])
+  @@map("calendar_exceptions")
+}
+
+model CalendarExceptionBlock {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  campusId String @map("campus_id") @db.Uuid
+  exceptionId String @map("exception_id") @db.Uuid
+  startsAt DateTime @map("starts_at") @db.Time(0)
+  endsAt DateTime @map("ends_at") @db.Time(0)
+  exception CalendarException @relation(fields: [tenantId, campusId, exceptionId], references: [tenantId, campusId, id], onDelete: Restrict)
+  @@index([tenantId, exceptionId])
+  @@map("calendar_exception_blocks")
 }

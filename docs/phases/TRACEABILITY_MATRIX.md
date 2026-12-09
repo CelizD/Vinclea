@@ -39,3 +39,18 @@ Estado a 2026-12-09. «Implementado» significa código y pruebas automáticas e
 | BR-19 | Parcial: acceso por defecto nulo, verificado para todos los roles de plataforma | `tests/integration/platform-catalogs.sql` | Acceso excepcional, temporal y auditado (falta aprobar quién lo autoriza, duración y alcance) |
 
 Prueba de aceptación de F03 «el administrador institucional recibe denegación en el panel»: cubierta en la interfaz con una API simulada que responde 403 (`tests/e2e/platform.spec.ts`, cuatro secciones) y en la API real por la separación de permisos de plataforma y membresías; falta una prueba e2e de punta a punta contra la API real con una cuenta institucional. El cierre de F03 lo registra `FASE_03_ACCEPTANCE.md`; no implica aprobar las políticas candidatas ni resolver los pendientes de esta tabla.
+
+## Avance F04 (fase abierta; ver FASE_04_ACCEPTANCE.md)
+Estado a 2026-12-09, rama `ccr-e0dca64b-f4h5rj`, sin integrar en `main`. «Implementado» significa código y pruebas locales, no aprobación del propietario.
+
+| Requisito | Estado | Evidencia | Pendiente |
+|---|---|---|---|
+| RF-01.02 campus, edificios y pisos | Parcial: crear y leer edificios y pisos; clave compuesta impide asociar espacios de otro campus | `campus-structure-operations.sql`, `structure-reads.sql`, `institution-academics-spaces.sql`, HTTP | Crear/administrar campus; editar y desactivar |
+| RF-01.03 niveles, grados, programas, semestres, nomenclaturas | Parcial: niveles, programas opcionales y grados/semestres; primaria sin programas y universidad con programas | `academic-structure-operations.sql`, `institution-calendar-structure.sql`, HTTP, e2e | Nomenclaturas configurables; editar y desactivar |
+| RF-01.04 turnos, días lectivos, festivos y bloques | Parcial: turnos, bloques semanales (50 min y otras duraciones), excepciones fechadas, rechazo de invertidos y solapamientos | `calendar-operations.sql`, `institution-calendar-structure.sql`, HTTP, e2e | Calendario anual y festivos; vigencia por periodo; editar |
+| RF-01.05 unidades académicas jerárquicas | Implementado para crear/leer: sin ciclos, mismo campus | `academic-structure-operations.sql`, `institution-calendar-structure.sql` | Reubicar y desactivar |
+| BR-01 alcance de institución y campus | Implementado en todas las operaciones y lecturas F04 (403 sin detalle) | todas las suites F04, HTTP | Prueba e2e contra API real |
+| BR-23 excepción fechada prevalece | Implementado en `effective_schedule_blocks` y creación atómica de excepciones | `calendar-operations.sql`, `institution-calendar-structure.sql` | Revalidación de horarios afectados (fases 05 y 07) |
+
+El cierre de F04 requiere autorización expresa del propietario; este avance no aprueba las decisiones candidatas ni resuelve los pendientes de la tabla.
+

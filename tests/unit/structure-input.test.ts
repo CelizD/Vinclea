@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import {
+  parseBlock, parseCalendarException, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
+} from "../../apps/api/src/structure/input";
+import { PlatformInputError } from "../../apps/api/src/platform/input";
+
+const id = "00000000-0000-4000-9000-000000000001";
+
+describe("F04 structure input", () => {
+  it("accepts and trims code/name, rejects extra, missing, blank or control characters", () => {
+    expect(parseCodeName({ code: " A ", name: " Edificio " })).toEqual({ code: "A", name: "Edificio" });
+    for (const bad of [null, [], {}, { code: "A" }, { code: "A", name: "x", extra: 1 }, { code: " ", name: "x" },
+      { code: "A".repeat(41), name: "x" }, { code: "A", name: "x".repeat(201) }, { code: "A", name: "a\nb" }, { code: 1, name: "x" }]) {
+      expect(() => parseCodeName(bad)).toThrow(PlatformInputError);
+    }
+  });
+
+  it("validates floors", () => {
+    expect(parseFloor({ level: -1, label: "Sótano", accessible: false })).toEqual({ level: -1, label: "Sótano", accessible: false });
+    for (const bad of [{ level: 201, label: "x", accessible: true }, { level: 1.5, label: "x", accessible: true },
+      { level: 0, label: "x", accessible: "yes" }, { level: 0, label: "", accessible: true }, { level: "0", label: "x", accessible: true }]) {
+      expect(() => parseFloor(bad)).toThrow(PlatformInputError);
+    }
+  });
+
+  it("validates levels, grades and units, including optional identifiers", () => {
+    expect(parseLevel({ code: "PRIM", name: "Primaria", position: 1 })).toMatchObject({ position: 1 });
+    expect(() => parseLevel({ code: "P", name: "P", position: -1 })).toThrow(PlatformInputError);
+    expect(() => parseLevel({ code: "P", name: "P", position: 1001 })).toThrow(PlatformInputError);
+    expect(parseGrade({ code: "1", name: "Primero", position: 1, programId: null }).programId).toBeNull();
+    expect(parseGrade({ code: "1", name: "Primero", position: 1, programId: id }).programId).toBe(id);
+    expect(() => parseGrade({ code: "1", name: "x", position: 1, programId: "nope" })).toThrow(PlatformInputError);
+    expect(() => parseGrade({ code: "1", name: "x", position: 1 })).toThrow(PlatformInputError);
+    expect(parseUnit({ code: "F", name: "Facultad", parentId: null }).parentId).toBeNull();
+    expect(() => parseUnit({ code: "F", name: "Facultad", parentId: undefined })).toThrow(PlatformInputError);
+  });
+
+  it("validates weekly blocks as half-open local intervals", () => {
+    expect(parseBlock({ weekday: 1, start: "07:00", end: "07:50" })).toEqual({ weekday: 1, start: "07:00", end: "07:50" });
+    expect(parseBlock({ weekday: 7, start: "07:00:00", end: "07:00:30" }).weekday).toBe(7);
+    for (const bad of [{ weekday: 0, start: "07:00", end: "08:00" }, { weekday: 8, start: "07:00", end: "08:00" },
+      { weekday: 1, start: "08:00", end: "07:00" }, { weekday: 1, start: "07:00", end: "07:00" },
+      { weekday: 1, start: "24:00", end: "25:00" }, { weekday: 1, start: "7:00", end: "08:00" }, { weekday: "1", start: "07:00", end: "08:00" }]) {
+      expect(() => parseBlock(bad)).toThrow(PlatformInputError);
+    }
+  });
+
+  it("validates dated exceptions against their kind", () => {
+    const closure = { date: "2027-01-12", kind: "NO_CLASSES", reason: "Festivo", shiftId: null, blocks: [] };
+    expect(parseCalendarException(closure)).toEqual(closure);
+    const replace = { date: "2027-01-11", kind: "REPLACE", reason: "Junta", shiftId: id, blocks: [{ start: "09:00", end: "09:50" }] };
+    expect(parseCalendarException(replace)).toEqual(replace);
+    for (const bad of [
+      { ...closure, date: "2027-02-30" }, { ...closure, kind: "OTHER" }, { ...closure, blocks: [{ start: "09:00", end: "09:50" }] },
+      { ...replace, blocks: [] }, { ...replace, shiftId: null }, { ...replace, blocks: [{ start: "10:00", end: "09:00" }] },
+      { ...replace, blocks: Array.from({ length: 31 }, () => ({ start: "09:00", end: "09:50" })) },
+      { ...replace, blocks: [{ start: "09:00", end: "09:50", x: 1 }] }, { ...closure, reason: " " }, { ...closure, shiftId: undefined },
+    ]) expect(() => parseCalendarException(bad)).toThrow(PlatformInputError);
+  });
+});

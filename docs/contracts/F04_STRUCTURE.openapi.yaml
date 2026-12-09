@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: VINCLEA Institutional Structure
+  version: 0.1.0
+  description: >
+    Candidate contract for RF-01.02 to RF-01.05, BR-01 and BR-23 (F04). Draft until the owner approves it.
+    Every operation is a browser-session mutation: trusted Origin, Idempotency-Key and a body without unknown
+    properties. Authorization (session, active membership, permission, campus grant, MFA) is decided in PostgreSQL;
+    identifiers in the path never grant scope. Repeating a key with the same body returns the original result;
+    with a different body or another operation it answers 409.
+servers:
+  - url: /api/v1
+security:
+  - BrowserSession: []
+paths:
+  /me/structure-scope:
+    get:
+      operationId: readMyStructureScope
+      summary: Institutions and campuses the signed-in user can configure.
+      description: "Lists only the caller's own active memberships holding structure:manage (with campus grants) or academic-catalog:manage."
+      responses:
+        "200": { description: "{ institutions: [{ id, name, timezone, canManageCatalog, campuses: [{ id, code, name }] }] }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /institutions/{tenantId}/campuses/{campusId}/structure:
+    get:
+      operationId: readCampusStructure
+      summary: Buildings with floors, academic units, shifts with weekly blocks and dated exceptions of one campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "{ structure: { campus, buildings, units, shifts, exceptions } }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/catalog:
+    get:
+      operationId: readAcademicCatalog
+      summary: Levels with their programs and grades.
+      description: "Requires academic-catalog:manage."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+      responses:
+        "200": { description: "{ levels: [{ id, code, name, position, programs, grades }] }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/buildings:
+    post:
+      operationId: createBuilding
+      summary: Create a building in a campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeName" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/buildings/{buildingId}/floors:
+    post:
+      operationId: createFloor
+      summary: Create a floor in a building of the campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: buildingId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Floor" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/levels:
+    post:
+      operationId: createLevel
+      summary: Create an academic level (institution-wide).
+      description: "Requires academic-catalog:manage."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Level" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/levels/{levelId}/programs:
+    post:
+      operationId: createProgram
+      summary: Create an optional program of a level.
+      description: "Requires academic-catalog:manage."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: levelId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeName" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/levels/{levelId}/grades:
+    post:
+      operationId: createGrade
+      summary: Create a grade or semester, optionally under a program of the same level.
+      description: "Requires academic-catalog:manage."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: levelId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Grade" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/units:
+    post:
+      operationId: createUnit
+      summary: Create an academic unit; the parent must be in the same campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Unit" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/shifts:
+    post:
+      operationId: createShift
+      summary: Create a shift of the campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeName" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/shifts/{shiftId}/blocks:
+    post:
+      operationId: createScheduleBlock
+      summary: Create a weekly recurring block (half-open local interval).
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: shiftId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Block" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/campuses/{campusId}/calendar-exceptions:
+    post:
+      operationId: createCalendarException
+      summary: Create a dated exception that prevails over the weekly pattern (BR-23).
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CalendarException" }
+      responses:
+        "201":
+          description: Created (or the original result of an idempotent replay).
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+components:
+  securitySchemes:
+    BrowserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-vinclea_session
+  parameters:
+    TenantId: { name: tenantId, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+  responses:
+    Unauthenticated: { description: No valid session. }
+    Forbidden: { description: Origin, permission, campus grant, MFA or institution scope rejected; no detail is given. }
+    NotFound: { description: The referenced parent (level, program, building, shift, unit) does not exist in that scope. }
+    Conflict: { description: Duplicate code/day, overlapping interval, or Idempotency-Key reused with other data. }
+    InvalidInput: { description: Malformed or out-of-range input. }
+  schemas:
+    Code: { type: string, minLength: 1, maxLength: 40 }
+    Name: { type: string, minLength: 1, maxLength: 200 }
+    LocalTime: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$", description: Local time in the institution time zone. }
+    CodeName:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties: { code: { $ref: "#/components/schemas/Code" }, name: { $ref: "#/components/schemas/Name" } }
+    Floor:
+      type: object
+      additionalProperties: false
+      required: [level, label, accessible]
+      properties:
+        level: { type: integer, minimum: -10, maximum: 200 }
+        label: { type: string, minLength: 1, maxLength: 100 }
+        accessible: { type: boolean }
+    Level:
+      type: object
+      additionalProperties: false
+      required: [code, name, position]
+      properties:
+        code: { $ref: "#/components/schemas/Code" }
+        name: { $ref: "#/components/schemas/Name" }
+        position: { type: integer, minimum: 0, maximum: 1000 }
+    Grade:
+      type: object
+      additionalProperties: false
+      required: [code, name, position, programId]
+      properties:
+        code: { $ref: "#/components/schemas/Code" }
+        name: { $ref: "#/components/schemas/Name" }
+        position: { type: integer, minimum: 0, maximum: 1000 }
+        programId: { type: [string, "null"], format: uuid }
+    Unit:
+      type: object
+      additionalProperties: false
+      required: [code, name, parentId]
+      properties:
+        code: { $ref: "#/components/schemas/Code" }
+        name: { $ref: "#/components/schemas/Name" }
+        parentId: { type: [string, "null"], format: uuid }
+    Block:
+      type: object
+      additionalProperties: false
+      required: [weekday, start, end]
+      properties:
+        weekday: { type: integer, minimum: 1, maximum: 7, description: ISO weekday, 1 = Monday. }
+        start: { $ref: "#/components/schemas/LocalTime" }
+        end: { $ref: "#/components/schemas/LocalTime" }
+    CalendarException:
+      type: object
+      additionalProperties: false
+      required: [date, kind, reason, shiftId, blocks]
+      properties:
+        date: { type: string, format: date, description: Date in the institution time zone. }
+        kind: { enum: [NO_CLASSES, REPLACE] }
+        reason: { type: string, minLength: 1, maxLength: 300 }
+        shiftId: { type: [string, "null"], format: uuid, description: Null closes the whole campus (NO_CLASSES only). }
+        blocks:
+          type: array
+          maxItems: 30
+          description: Empty for NO_CLASSES; 1..30 non-overlapping blocks for REPLACE.
+          items:
+            type: object
+            additionalProperties: false
+            required: [start, end]
+            properties:
+              start: { $ref: "#/components/schemas/LocalTime" }
+              end: { $ref: "#/components/schemas/LocalTime" }
