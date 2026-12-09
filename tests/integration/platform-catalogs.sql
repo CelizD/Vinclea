@@ -613,12 +613,13 @@ BEGIN
 END $entitlement_statuses$;
 -- BR-19: platform support has no academic data access by default. No platform, audit, onboarding,
 -- subscription or authentication role holds any privilege on academic tables; only the tenant
--- runtime role (bound to an authorized institution by RLS) does.
+-- runtime role (bound to an authorized institution by RLS) and vinclea_structure, the tenant-side
+-- owner of F04 operations (every function authorizes session, membership, permission and campus first), do.
 DO $br19$
 DECLARE r text; t text; leaked text := '';
 BEGIN
-  FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'vinclea\_%' AND rolname NOT IN ('vinclea_runtime') AND rolname NOT LIKE 'vinclea\_ci\_%' LOOP
-    FOREACH t IN ARRAY ARRAY['academic_groups','academic_periods','academic_subjects','academic_teachers','buildings','floors','campuses','campus_grants','spaces','space_reservations'] LOOP
+  FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'vinclea\_%' AND rolname NOT IN ('vinclea_runtime', 'vinclea_structure') AND rolname NOT LIKE 'vinclea\_ci\_%' LOOP
+    FOREACH t IN ARRAY ARRAY['academic_groups','academic_periods','academic_subjects','academic_teachers','buildings','floors','campuses','campus_grants','spaces','space_reservations','academic_levels','academic_programs','academic_grades','academic_units','shifts','schedule_blocks','calendar_exceptions','calendar_exception_blocks'] LOOP
       IF has_any_column_privilege(r, 'public.' || t, 'SELECT,INSERT,UPDATE,REFERENCES')
         OR has_table_privilege(r, 'public.' || t, 'DELETE,TRUNCATE') THEN
         leaked := leaked || r || ' -> ' || t || '; ';

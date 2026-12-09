@@ -9,7 +9,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 | 1 | Esquema SQL: niveles, programas opcionales, grados, unidades académicas jerárquicas, turnos, bloques semanales, excepciones fechadas, funciones de calendario efectivo y fecha local | **Hecha** (migración `20261209010000_institution_calendar_structure`, prueba `tests/integration/institution-calendar-structure.sql`, en CI) |
 | 2 | Operaciones de servidor para edificios y pisos (`create_campus_building`, `create_campus_floor`): sesión, membresía activa, permiso `structure:manage`, concesión de campus, MFA, idempotencia | **Hecha** (migración `20261209020000_campus_structure_operations`, prueba `campus-structure-operations.sql`, wrappers en `@vinclea/database`). Pendiente: crear campus, editar/desactivar, auditoría de denegaciones |
 | 3 | Operaciones de servidor para niveles, programas, grados y unidades académicas (`create_academic_level/program/grade/unit`) | **Hecha** (migración `20261209030000_academic_structure_operations`, prueba `academic-structure-operations.sql`, wrappers). Pendiente: editar/desactivar |
-| 4 | Operaciones de servidor para turnos, bloques y excepciones | Pendiente |
+| 4 | Operaciones de servidor para turnos, bloques semanales y excepciones fechadas (`create_campus_shift`, `create_schedule_block`, `create_calendar_exception`) | **Hecha** (migración `20261209040000_calendar_operations`, prueba `calendar-operations.sql`, wrappers). Pendiente: editar/eliminar, vigencias por periodo |
 | 5 | API HTTP + contrato OpenAPI F04 | Pendiente |
 | 6 | Pantallas web de configuración institucional + e2e | Pendiente |
 | 7 | Criterios de aceptación F04 y trazabilidad | Pendiente |
@@ -46,6 +46,13 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Un grado solo acepta un programa de su mismo nivel y una unidad solo un padre de su mismo campus (`not_found` si no existe en ese alcance). Los ciclos son imposibles al crear y el trigger de la rebanada 1 los rechaza al reubicar.
 - Límites candidatos: posición 0..1000, códigos ≤ 40, nombres ≤ 200.
 - Reutiliza autorización, bloqueo por llave e idempotencia comunes (`structure_begin`), con la misma tabla `structure_operations`.
+
+## Rebanada 4: notas
+
+- Autorización candidata: `structure:manage` más concesión del campus (un permiso de calendario propio requiere aprobación). Idempotencia y bloqueo comunes con las rebanadas 2–3.
+- Los bloques se validan como `HH:MM[:SS]` en la zona de la institución; inicio < fin; traslape (`overlap`) solo dentro del mismo turno y día; el bloqueo por turno evita carreras entre el chequeo y la inserción.
+- La excepción y sus bloques se crean en una sola operación; el resultado de una repetición no depende del orden de los bloques. Una excepción de todo el campus solo puede cerrar el día; una `REPLACE` exige turno y al menos un bloque (máximo 30).
+- La prueba BR-19 (`platform-catalogs.sql`) ahora incluye las tablas F04 y exime explícitamente solo a `vinclea_structure`, rol del lado de la institución cuyas funciones autorizan sesión, membresía, permiso y campus antes de operar.
 
 ## Riesgos y pendientes
 

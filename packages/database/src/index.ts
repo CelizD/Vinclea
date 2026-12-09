@@ -163,3 +163,21 @@ export async function createAcademicUnit(client: PrismaClient, digest: string, t
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; unit?: Prisma.JsonValue } }>>`SELECT public.create_academic_unit(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${parentId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
   return rows[0]?.result;
 }
+
+// F04: calendar operations. Times are "HH:MM[:SS]" in the institution timezone; dates are ISO.
+export type CalendarOutcome = StructureOutcome | "overlap";
+
+export async function createCampusShift(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; shift?: Prisma.JsonValue } }>>`SELECT public.create_campus_shift(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createScheduleBlock(client: PrismaClient, digest: string, tenantId: string, campusId: string, shiftId: string, input: { weekday: number; start: string; end: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; block?: Prisma.JsonValue } }>>`SELECT public.create_schedule_block(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shiftId}::uuid, ${input.weekday}::integer, ${input.start}, ${input.end}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createCalendarException(client: PrismaClient, digest: string, tenantId: string, campusId: string, shiftId: string | null, input: { date: string; kind: "NO_CLASSES" | "REPLACE"; reason: string; blocks: Array<{ start: string; end: string }> }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; exception?: Prisma.JsonValue } }>>`SELECT public.create_calendar_exception(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shiftId}::uuid, ${input.date}::date, ${input.kind}, ${input.reason}, ${JSON.stringify(input.blocks)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
