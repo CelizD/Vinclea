@@ -662,6 +662,29 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await academic("levels", catalogLevelId, false, "a-15", { tenant: 3 })).status, 403);
       assert.equal((await academic("levels", fixture(999), false, "a-16")).status, 404);
       assert.equal((await academic("levels", catalogLevelId, false, "a-17", { session: ordinaryCookie })).status, 401);
+      // Editing names and codes (PATCH): ids in the path, never in the body; denials as for creation.
+      const patch = (suffix, body, key, { session = elevatedCookie, origin = trustedOrigin, tenant = 2 } = {}) =>
+        fetch(base + structurePath(suffix, tenant), {
+          method: "PATCH", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body),
+        });
+      const edited = await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "Edificio renombrado" }, "p-1");
+      assert.equal(edited.status, 200);
+      assert.deepEqual(await edited.json(), { kind: "building", id: buildingId, code: "A2", name: "Edificio renombrado" });
+      assert.deepEqual(await (await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "Edificio renombrado" }, "p-1")).json(), { kind: "building", id: buildingId, code: "A2", name: "Edificio renombrado" });
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "Otro nombre" }, "p-1")).status, 409);
+      assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`).then((r) => r.json())).structure.buildings[0].code, "A2");
+      assert.equal((await patch(`${campusPath}/floors/${floorId}`, { label: "Planta renombrada", accessible: false }, "p-2")).status, 200);
+      assert.equal((await patch(`${campusPath}/floors/${floorId}`, { code: "X", name: "Planta" }, "p-3")).status, 422);
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "X", level: 3 }, "p-4")).status, 422);
+      assert.equal((await patch(`${campusPath}/campuses/${buildingId}`, { code: "A2", name: "X" }, "p-5")).status, 422);
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "X" }, "p-6", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "X" }, "p-6", { session: "" })).status, 401);
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "X" }, "p-6", { tenant: 3 })).status, 403);
+      assert.equal((await patch(`${campusPath}/buildings/${fixture(999)}`, { code: "Q", name: "X" }, "p-7")).status, 404);
+      assert.equal((await patch(`${campusPath}/buildings/${buildingId}`, { code: "A2", name: "X" }, "p-8", { session: ordinaryCookie })).status, 401);
+      assert.equal((await patch(`/academic/levels/${catalogLevelId}`, { code: "PRIM2", name: "Primaria renombrada" }, "p-9")).status, 200);
+      assert.equal((await patch(`/academic/levels/${catalogLevelId}`, { code: "PRIM2", name: "X" }, "p-10", { tenant: 3 })).status, 403);
+      assert.equal((await patch(`/academic/buildings/${catalogLevelId}`, { code: "Q", name: "X" }, "p-11")).status, 422);
       // Campus creation: refused without a commercial right, limited by the plan, granted to the creator.
       assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).status, 402);
       await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${fixture(900)}::uuid, 'campus-http', 'Campus HTTP', 1)`;

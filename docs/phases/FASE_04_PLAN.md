@@ -85,6 +85,14 @@ Rebanada 8: `set_structure_active` (migración `20261209090000_structure_activat
 - Las lecturas devuelven `active`; las pantallas muestran lo inactivo atenuado con botón de reactivar y solo ofrecen elementos activos como padres al crear.
 - Pruebas: `structure-activation.sql` (dependencias, creación bajo padre inactivo, idempotencia, denegaciones, rol de ejecución sin acceso directo), HTTP real en `browser-session.test.mjs`, 1 prueba unitaria y 2 e2e (API simulada).
 
+### Rebanada 9: editar nombres y códigos (2026-12-09)
+
+`update_structure_element` (migración `20261209100000_structure_edit`) y rutas `PATCH` bajo las mismas rutas de campus y catálogo, más `PATCH …/campuses/{campusId}`.
+- Editable (candidato): código y nombre de campus, edificio, unidad, turno, nivel, programa y grado; de un piso, etiqueta y accesibilidad (el número de nivel no cambia). Los identificadores nunca cambian, así que claves compuestas, concesiones y calendario siguen válidos.
+- Permisos: campus con `campus:manage` (institucional); el resto como al crear. Lo inactivo también se puede editar. Las posiciones de niveles y grados aún no son editables.
+- Unicidad como al crear (por campus, institución o nivel para grados): un código repetido responde 409; conservar el propio código no es duplicado; repetir la misma petición devuelve el resultado guardado, y la misma clave con otros datos responde 409.
+- Pruebas: `structure-edit.sql`, HTTP real, 1 unitaria y 2 e2e (API simulada). La edición de campus se cubre en SQL y e2e de interfaz, no en la prueba HTTP real.
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.

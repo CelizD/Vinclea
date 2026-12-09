@@ -17,7 +17,7 @@ async function mockApi(page: Page, handler: (request: Recorded, route: Route) =>
     const request = route.request();
     const recorded = {
       method: request.method(), path: new URL(request.url()).pathname.replace("/api/v1/", ""),
-      key: request.headers()["idempotency-key"], body: request.method() === "POST" ? (request.postDataJSON() as unknown) : undefined,
+      key: request.headers()["idempotency-key"], body: request.method() === "POST" || request.method() === "PATCH" ? (request.postDataJSON() as unknown) : undefined,
     };
     calls.push(recorded);
     await handler(recorded, route);
@@ -225,3 +225,54 @@ test("catalog elements use the tenant-wide activation route", async ({ page }) =
   await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
   expect(calls.find((call) => call.method === "POST")).toMatchObject({ path: `institutions/${id(1)}/academic/grades/${id(7)}/activation`, body: { active: false } });
 });
+
+test("editing a building and a floor sends scoped PATCH requests; a duplicate is explained and the retry reuses the key", async ({ page }) => {
+  let building = { id: id(3), code: "A", name: "Edificio A", active: true, floors: [{ id: id(4), level: 0, label: "Planta baja", accessible: false, active: true }] };
+  let attempts = 0;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { structure: { ...emptyStructure, buildings: [building] } });
+    attempts += 1;
+    if (attempts === 1) return json(route, 409, {});
+    const body = request.body as { code?: string; name?: string; label?: string; accessible?: boolean };
+    if (request.path.includes("/floors/")) building = { ...building, floors: [{ ...building.floors[0], label: body.label ?? "", accessible: Boolean(body.accessible) }] };
+    else building = { ...building, code: body.code ?? "", name: body.name ?? "" };
+    return json(route, 200, {});
+  });
+  await page.goto("/configuracion/campus");
+  await page.getByRole("button", { name: "Editar edificio A", exact: true }).click();
+  const form = page.getByRole("form", { name: "Editar edificio A" });
+  await form.getByLabel("Código").fill("A2");
+  await form.getByLabel("Nombre").fill("Edificio renombrado");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form.getByRole("alert")).toContainText("choca con lo existente");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByText("A2", { exact: false }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Editar piso Planta baja de A2" }).click();
+  const floor = page.getByRole("form", { name: "Editar piso Planta baja de A2" });
+  await floor.getByLabel("Etiqueta").fill("Planta uno");
+  await floor.getByLabel("Accesible").check();
+  await floor.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByText("Planta uno")).toBeVisible();
+  const patches = calls.filter((call) => call.method === "PATCH");
+  expect(patches).toHaveLength(3);
+  expect(patches[0]).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/buildings/${id(3)}`, body: { code: "A2", name: "Edificio renombrado" } });
+  expect(patches[1].key).toBe(patches[0].key);
+  expect(patches[2]).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/floors/${id(4)}`, body: { label: "Planta uno", accessible: true } });
+  expect(patches[2].key).not.toBe(patches[0].key);
+});
+
+test("invalid edits are not sent", async ({ page }) => {
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    return json(route, 200, { structure: { ...emptyStructure, buildings: [{ id: id(3), code: "A", name: "Edificio A", active: true, floors: [] }] } });
+  });
+  await page.goto("/configuracion/campus");
+  await page.getByRole("button", { name: "Editar edificio A", exact: true }).click();
+  const form = page.getByRole("form", { name: "Editar edificio A" });
+  await form.getByLabel("Código").fill("  ");
+  await form.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(form.getByRole("alert")).toContainText("no son válidos");
+  expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+});
+
