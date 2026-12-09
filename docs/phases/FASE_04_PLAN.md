@@ -7,7 +7,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 | # | Rebanada | Estado |
 |---|----------|--------|
 | 1 | Esquema SQL: niveles, programas opcionales, grados, unidades académicas jerárquicas, turnos, bloques semanales, excepciones fechadas, funciones de calendario efectivo y fecha local | **Hecha** (migración `20261209010000_institution_calendar_structure`, prueba `tests/integration/institution-calendar-structure.sql`, en CI) |
-| 2 | Operaciones de servidor (funciones SECURITY DEFINER con permisos por capacidad, MFA, origen, idempotencia, auditoría) para campus, edificios, pisos | Pendiente |
+| 2 | Operaciones de servidor para edificios y pisos (`create_campus_building`, `create_campus_floor`): sesión, membresía activa, permiso `structure:manage`, concesión de campus, MFA, idempotencia | **Hecha** (migración `20261209020000_campus_structure_operations`, prueba `campus-structure-operations.sql`, wrappers en `@vinclea/database`). Pendiente: crear campus, editar/desactivar, auditoría de denegaciones |
 | 3 | Operaciones de servidor para niveles/grados/programas y unidades académicas | Pendiente |
 | 4 | Operaciones de servidor para turnos, bloques y excepciones | Pendiente |
 | 5 | API HTTP + contrato OpenAPI F04 | Pendiente |
@@ -32,6 +32,13 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 3. El traslape se prohíbe solo dentro de un mismo turno y día; turnos distintos pueden coincidir en horario.
 4. Semestre y grado comparten tabla (`academic_grades`), con la nomenclatura como etiqueta; `position` ordena niveles y grados.
 5. Un solo calendario semanal por turno (sin vigencias por periodo académico); pendiente de decidir si el patrón debe versionarse por periodo.
+
+## Rebanada 2: notas
+
+- La autorización se resuelve en PostgreSQL con un rol propietario dedicado (`vinclea_structure`) con columnas mínimas y políticas RLS por institución; `vinclea_auth` solo ejecuta las funciones. Cualquier fallo de autorización responde `forbidden` sin detalle.
+- Repetir la misma llave con los mismos datos devuelve el resultado original; con datos o tipo de operación distintos responde `conflict`.
+- Candidatas (no aprobadas): permiso `structure:manage` (ningún rol lo recibe automáticamente; asignarlo a `institution-admin` en el alta requiere decisión del propietario); rango de piso -10..200; códigos ≤ 40 y nombres ≤ 200 caracteres.
+- Crear campus requiere definir quién tiene autoridad a nivel institución (hoy las concesiones son por campus) y el límite de campus del plan (`resolve_tenant_entitlement`); queda pendiente.
 
 ## Riesgos y pendientes
 

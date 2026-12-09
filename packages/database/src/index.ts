@@ -128,3 +128,17 @@ export async function manageInstitutionInvitation(client: PrismaClient, digest: 
   const rows = await client.$queryRaw<Array<{result: {outcome: string; invitationId?: string; previousInvitationId?: string | null; status?: "PENDING" | "REVOKED"}}>>`SELECT public.manage_institution_invitation(${digest}, ${id}::uuid, ${action}, ${key}) AS result`;
   return rows[0]?.result;
 }
+
+// F04: campus structure operations. Authorization (session, membership, permission,
+// campus grant, MFA) is decided in PostgreSQL; callers pass the session digest only.
+export type StructureOutcome = "ok" | "invalid" | "forbidden" | "conflict" | "duplicate" | "not_found";
+
+export async function createCampusBuilding(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; building?: Prisma.JsonValue } }>>`SELECT public.create_campus_building(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createCampusFloor(client: PrismaClient, digest: string, tenantId: string, campusId: string, buildingId: string, input: { level: number; label: string; accessible: boolean }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; floor?: Prisma.JsonValue } }>>`SELECT public.create_campus_floor(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${buildingId}::uuid, ${input.level}::integer, ${input.label}, ${input.accessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
