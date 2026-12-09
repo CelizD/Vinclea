@@ -112,3 +112,12 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-09.02 asignación, ubicación y ocupación | `read_space_occupancy`; totales reconciliables con las asignaciones de la versión publicada | Parcial: los pendientes de F06 siguen en la pantalla de uso de espacios |
 | RF-09.03 exportar e imprimir | CSV, XLSX y PDF sin dependencias nuevas; fórmulas neutralizadas; impresión con navegación oculta | Implementado (candidato); PDF básico (Helvetica, sin logotipo) |
 
+## Avance F10 (fase abierta; ver FASE_10_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-07.03 portal estudiantil de solo lectura, responsive y minimizado | enlace secreto por grupo (`portal_shares`, `read_public_schedule`); `/portal/<token>`; solo GET, versión publicada, sin datos de alumnos; SQL, HTTP, e2e | Implementado (candidato); sin cuentas personales (requiere ADR de identidad) |
+| Consulta del docente a su horario | enlace secreto por docente con sus grupos; mismas garantías | Implementado (candidato) |
+| RF-11.03 aislamiento | RLS FORCE, FK compuestas, enlace nunca cruza grupo/docente/periodo/institución; desconocido, caducado, revocado e institución inactiva responden igual (404) | Implementado (candidato) |
+| Administración auditada | `portal:manage`, `portalshare.create`/`portalshare.revoke`, límites 10 por objetivo y 500 por institución, vigencia 1–180 días | Implementado (candidato) |
+| Límite de tasa de la ruta pública | — | Diferido a F12 |

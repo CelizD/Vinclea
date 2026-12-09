@@ -16,6 +16,7 @@ const sections = [
   { href: "/configuracion/horarios", label: "Generación de horarios" },
   { href: "/configuracion/versiones", label: "Versiones y publicación" },
   { href: "/configuracion/importacion", label: "Importación" },
+  { href: "/configuracion/portal", label: "Portal" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

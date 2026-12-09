@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
   parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
-  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters,
+  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters, parsePortalShare,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -238,5 +238,14 @@ describe("F04 structure input", () => {
     expect(parsePublishedFilters({})).toEqual({});
     expect(parsePublishedFilters({ groupId: id, shiftId: id })).toEqual({ groupId: id, shiftId: id });
     for (const item of [{ groupId: "x" }, { teacherId: 5 }, { programId: "" }]) expect(() => parsePublishedFilters(item)).toThrow(PlatformInputError);
+  });
+
+  it("F10 portal links need an explicit kind, target and bounded validity", () => {
+    const target = "11111111-1111-4111-8111-111111111111";
+    expect(parsePortalShare({ kind: "group", targetId: target, showTeacher: true, showSpace: false, days: 30 })).toMatchObject({ kind: "group", targetId: target, days: 30 });
+    expect(parsePortalShare({ kind: "teacher", targetId: target, showTeacher: false, showSpace: true, days: 180 })).toMatchObject({ kind: "teacher", days: 180 });
+    const ok = { kind: "group", targetId: target, showTeacher: false, showSpace: false, days: 1 };
+    for (const bad of [{ ...ok, kind: "student" }, { ...ok, targetId: "x" }, { ...ok, days: 0 }, { ...ok, days: 181 }, { ...ok, days: 1.5 }, { ...ok, showSpace: "yes" }, { ...ok, extra: 1 }, null, "x"])
+      expect(() => parsePortalShare(bad)).toThrow(PlatformInputError);
   });
 });

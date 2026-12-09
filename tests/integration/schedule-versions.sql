@@ -32,7 +32,7 @@ INSERT INTO public.campus_grants (tenant_id, membership_id, campus_id)
   WHERE m.id IN (SELECT m_admin FROM ctx UNION SELECT m_b FROM ctx) AND c.code <> 'F';
 SET LOCAL ROLE vinclea_auth;
 DO $$
-DECLARE c ctx%ROWTYPE; r jsonb; doc jsonb; sh uuid; bld uuid; fl uuid; sp uuid; sp2 uuid; p uuid; s uuid; t1 uuid; lv uuid; gr uuid; ga uuid; gb uuid; snap uuid; snap2 uuid; entry uuid;
+DECLARE c ctx%ROWTYPE; r jsonb; doc jsonb; sh uuid; bld uuid; fl uuid; sp uuid; sp2 uuid; p uuid; s uuid; t1 uuid; lv uuid; gr uuid; ga uuid; gb uuid; snap uuid; snap2 uuid; entry uuid; ps1 jsonb; ps2 jsonb; ps3 jsonb; pub jsonb; dg1 text; dg2 text; dg3 text; n1 integer;
   job1 uuid; job2 uuid; v1 uuid; v2 uuid; v3 uuid; req1 text; req2 text; m1 jsonb; m2 jsonb; m3 jsonb; m4 jsonb; m5 jsonb; v4 uuid; drafts integer; last_outcome text; verdict_ok jsonb := '{"valid": true, "complete": true}'::jsonb; verdict_bad jsonb := '{"valid": false}'::jsonb;
   placements jsonb; n integer; prog uuid;
 BEGIN
@@ -173,6 +173,65 @@ BEGIN
   IF public.read_published_schedule(c.s_plain, c.inst, c.campus_a, p, NULL, NULL, NULL, NULL, NULL)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'view permission'; END IF;
   IF public.read_published_schedule(c.s_admin, c.inst, c.campus_free, p, NULL, NULL, NULL, NULL, NULL)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'view campus grant'; END IF;
   IF public.read_published_schedule(c.s_admin, c.inst_b, c.campus_a, p, NULL, NULL, NULL, NULL, NULL)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'view cross tenant'; END IF;
+  -- F10: portal links. The secret is the only authority of the public read; it shows the published version and the minimum.
+  dg1 := encode(sha256('portal-secret-1'::bytea), 'hex'); dg2 := encode(sha256('portal-secret-2'::bytea), 'hex'); dg3 := encode(sha256('portal-secret-3'::bytea), 'hex');
+  ps1 := public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, dg1, 'pl1');
+  IF ps1->>'outcome' <> 'ok' OR (ps1->>'created')::boolean IS NOT TRUE OR ps1::text LIKE '%' || dg1 || '%' THEN RAISE EXCEPTION 'group link: %', ps1; END IF;
+  ps2 := public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, dg1, 'pl1');
+  IF ps2->>'outcome' <> 'ok' OR (ps2->>'created')::boolean IS NOT FALSE OR ps2#>>'{share,id}' <> ps1#>>'{share,id}' THEN RAISE EXCEPTION 'link replay: %', ps2; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, true, true, 30, dg1, 'pl1')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'link key reuse'; END IF;
+  pub := public.read_public_schedule(dg1);
+  IF pub->>'outcome' <> 'ok' OR pub#>>'{schedule,kind}' <> 'group' OR pub#>>'{schedule,title}' <> '1A' OR (pub#>>'{schedule,published}')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'public group read: %', pub; END IF;
+  IF jsonb_array_length(pub#>'{schedule,sessions}') <> jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, ga, NULL, NULL, NULL, NULL)->'published'->'assignments') OR jsonb_array_length(pub#>'{schedule,sessions}') = 0 THEN
+    RAISE EXCEPTION 'group sessions differ from the published schedule'; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(pub#>'{schedule,sessions}') x WHERE x ? 'teacher' OR x ? 'groups' OR NOT (x ? 'space') OR NOT (x ? 'subject'))
+    OR pub::text ~* '(teacherId|groupIds|spaceId|tenant|email|digest)' THEN RAISE EXCEPTION 'public read exposes too much or too little: %', pub; END IF;
+  ps3 := public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'teacher', t1, false, false, 10, dg2, 'pl2');
+  pub := public.read_public_schedule(dg2);
+  IF pub->>'outcome' <> 'ok' OR pub#>>'{schedule,title}' <> 'Docente 1' OR jsonb_array_length(pub#>'{schedule,sessions}') <> jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, t1, NULL, NULL, NULL)->'published'->'assignments') THEN
+    RAISE EXCEPTION 'public teacher read: %', pub; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(pub#>'{schedule,sessions}') x WHERE x ? 'teacher' OR x ? 'space' OR NOT (x ? 'groups')) THEN RAISE EXCEPTION 'teacher link options: %', pub; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, true, true, 30, dg3, 'pl3')->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'teacher/space options'; END IF;
+  IF (public.read_public_schedule(dg3)#>>'{schedule,sessions,0}') NOT LIKE '%"teacher": "Docente 1"%' THEN RAISE EXCEPTION 'show teacher option'; END IF;
+  -- Unknown, malformed and foreign secrets are indistinguishable; nothing else opens the read.
+  FOREACH dg1 IN ARRAY ARRAY[encode(sha256('nope'::bytea), 'hex'), 'x', '', repeat('0', 64), upper(encode(sha256('portal-secret-1'::bytea), 'hex'))] LOOP
+    IF public.read_public_schedule(dg1) <> '{"outcome": "not_found"}'::jsonb THEN RAISE EXCEPTION 'secret % opened something', dg1; END IF;
+  END LOOP;
+  IF public.read_public_schedule(NULL) <> '{"outcome": "not_found"}'::jsonb THEN RAISE EXCEPTION 'null secret'; END IF;
+  dg1 := encode(sha256('portal-secret-1'::bytea), 'hex');
+  -- Creating, listing and revoking need the permission and the campus; targets are scoped to campus and period.
+  IF public.create_portal_share(c.s_plain, c.inst, c.campus_a, p, 'group', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf1')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'plain creates link'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_free, p, 'group', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf2')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'campus grant'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst_b, c.campus_a, p, 'group', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf3')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'cross tenant'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', gen_random_uuid(), false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf4')->>'outcome' <> 'not_found' THEN RAISE EXCEPTION 'unknown group'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'teacher', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf5')->>'outcome' <> 'not_found' THEN RAISE EXCEPTION 'group id as teacher'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, gen_random_uuid(), 'group', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf6')->>'outcome' <> 'not_found' THEN RAISE EXCEPTION 'unknown period'; END IF;
+  FOREACH n1 IN ARRAY ARRAY[0, 181, -1] LOOP
+    IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, n1, encode(sha256('a'::bytea), 'hex'), 'pf7')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'days %', n1; END IF;
+  END LOOP;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, 'short', 'pf8')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'bad digest'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'room', ga, false, true, 30, encode(sha256('a'::bytea), 'hex'), 'pf9')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'bad kind'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, dg1, 'pf10')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'secret reuse'; END IF;
+  pub := public.read_portal_shares(c.s_admin, c.inst, c.campus_a, p);
+  IF pub->>'outcome' <> 'ok' OR jsonb_array_length(pub->'shares') <> 3 OR pub::text ~* '(digest|secret)' OR NOT (pub->'shares') @> '[{"kind":"group","label":"1A","status":"active"},{"kind":"teacher","label":"Docente 1","status":"active"}]'::jsonb THEN RAISE EXCEPTION 'list links: %', pub; END IF;
+  IF public.read_portal_shares(c.s_plain, c.inst, c.campus_a, p)->>'outcome' <> 'forbidden' OR public.read_portal_shares(c.s_admin, c.inst_b, c.campus_a, p)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'list links permission'; END IF;
+  -- The per-target limit counts live links (ten at most).
+  FOR n1 IN 1..8 LOOP
+    IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, encode(sha256(('fill' || n1)::bytea), 'hex'), 'fill' || n1)->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'fill %', n1; END IF;
+  END LOOP;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, encode(sha256('over'::bytea), 'hex'), 'over')->>'outcome' <> 'limit_reached' THEN RAISE EXCEPTION 'link limit'; END IF;
+  -- Revocation is immediate, replayable and final.
+  IF public.revoke_portal_share(c.s_plain, c.inst, c.campus_a, (ps1#>>'{share,id}')::uuid, 'rv0')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'plain revokes'; END IF;
+  IF public.revoke_portal_share(c.s_admin, c.inst, c.campus_a, gen_random_uuid(), 'rv1')->>'outcome' <> 'not_found' THEN RAISE EXCEPTION 'revoke unknown'; END IF;
+  IF public.revoke_portal_share(c.s_admin, c.inst, c.campus_free, (ps1#>>'{share,id}')::uuid, 'rv2')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'revoke campus grant'; END IF;
+  IF public.revoke_portal_share(c.s_admin, c.inst, c.campus_a, (ps1#>>'{share,id}')::uuid, 'rv3')->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'revoke'; END IF;
+  IF public.revoke_portal_share(c.s_admin, c.inst, c.campus_a, (ps1#>>'{share,id}')::uuid, 'rv3')->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'revoke replay'; END IF;
+  IF public.revoke_portal_share(c.s_admin, c.inst, c.campus_a, (ps1#>>'{share,id}')::uuid, 'rv4')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'revoke twice'; END IF;
+  IF public.read_public_schedule(dg1) <> '{"outcome": "not_found"}'::jsonb THEN RAISE EXCEPTION 'revoked link still opens'; END IF;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'group', ga, false, true, 30, encode(sha256('over'::bytea), 'hex'), 'over2')->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'revoked links do not count'; END IF;
+  BEGIN PERFORM 1 FROM public.portal_shares; RAISE EXCEPTION 'vinclea_auth reads portal_shares'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  IF public.create_portal_share(c.s_admin, c.inst, c.campus_a, p, 'teacher', t1, false, true, 1, encode(sha256('portal-expiring'::bytea), 'hex'), 'pl-exp')->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'expiring link'; END IF;
+  IF public.read_public_schedule(encode(sha256('portal-expiring'::bytea), 'hex'))->>'outcome' <> 'ok' THEN RAISE EXCEPTION 'link valid before expiry'; END IF;
   -- Published versions are immutable through the API: no edit, no discard.
   IF public.edit_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 4, jsonb_build_array(jsonb_build_object('op', 'lock', 'requirementId', req1, 'occurrence', 0, 'locked', true)), verdict_ok, 'e20')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'edit a published version'; END IF;
   IF public.discard_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 4, 'd0')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'discard a published version'; END IF;
@@ -232,6 +291,17 @@ BEGIN
   BEGIN PERFORM public.schedule_assignments_json(c.inst, v4); RAISE EXCEPTION 'helper callable'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 
+-- F10: an expired link stops opening, shows as expired and nothing but revocation can change a link.
+RESET ROLE;
+ALTER TABLE public.portal_shares DISABLE TRIGGER portal_share_guard;
+UPDATE public.portal_shares SET created_at = now() - interval '3 days', expires_at = now() - interval '1 day' WHERE token_digest = encode(sha256('portal-expiring'::bytea), 'hex');
+ALTER TABLE public.portal_shares ENABLE TRIGGER portal_share_guard;
+SET LOCAL ROLE vinclea_auth;
+DO $$
+BEGIN
+  IF public.read_public_schedule(encode(sha256('portal-expiring'::bytea), 'hex')) <> '{"outcome": "not_found"}'::jsonb THEN RAISE EXCEPTION 'expired link still opens'; END IF;
+END $$;
+
 -- Database-level guarantees, as the owning role (what a bug in the API could not bypass).
 RESET ROLE;
 SET LOCAL ROLE vinclea_structure;
@@ -259,5 +329,22 @@ BEGIN
   EXCEPTION WHEN exclusion_violation THEN NULL; END;
   -- A published version cannot gain a second published sibling.
   BEGIN UPDATE public.schedule_versions SET status = 'published', published_at = now(), published_by = (SELECT created_by FROM public.schedule_versions WHERE id = v2) WHERE tenant_id = tenant AND id = v4; RAISE EXCEPTION 'second published version'; EXCEPTION WHEN unique_violation THEN NULL; END;
+END $$;
+-- F10: the structure role cannot reshape a link; revocation is final; rows stay inside the institution.
+DO $$
+DECLARE tenant uuid; other uuid; n integer;
+BEGIN
+  SELECT id INTO tenant FROM ids WHERE name = 'inst';
+  PERFORM set_config('vinclea.tenant_id', tenant::text, true);
+  BEGIN UPDATE public.portal_shares SET show_teacher = NOT show_teacher WHERE tenant_id = tenant; RAISE EXCEPTION 'link options are mutable'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN UPDATE public.portal_shares SET token_digest = repeat('a', 64) WHERE tenant_id = tenant; RAISE EXCEPTION 'link secret is mutable'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN DELETE FROM public.portal_shares WHERE tenant_id = tenant; RAISE EXCEPTION 'links are deletable'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN UPDATE public.portal_shares SET revoked_at = now(), revoked_by = created_by WHERE tenant_id = tenant AND revoked_at IS NOT NULL; RAISE EXCEPTION 'revocation is not final'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+  SELECT count(*) INTO n FROM public.portal_shares WHERE tenant_id = tenant;
+  IF n < 10 THEN RAISE EXCEPTION 'links not visible to their institution: %', n; END IF;
+  PERFORM set_config('vinclea.tenant_id', gen_random_uuid()::text, true);
+  SELECT count(*) INTO n FROM public.portal_shares;
+  IF n <> 0 THEN RAISE EXCEPTION 'links leak to another institution: %', n; END IF;
+  PERFORM set_config('vinclea.tenant_id', '', true);
 END $$;
 ROLLBACK;

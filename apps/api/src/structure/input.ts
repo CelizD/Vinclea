@@ -385,3 +385,13 @@ export function parseReportFormat(value: unknown): ReportFormat {
   if (value === "csv" || value === "xlsx" || value === "pdf") return value;
   return fail("format");
 }
+
+/** F10: a portal link targets one group or teacher; the options and the validity are explicit (1..180 days). */
+export function parsePortalShare(body: unknown): { kind: "group" | "teacher"; targetId: string; showTeacher: boolean; showSpace: boolean; days: number } {
+  const input = record(body, ["kind", "targetId", "showTeacher", "showSpace", "days"]);
+  if (input.kind !== "group" && input.kind !== "teacher") fail("kind");
+  if (typeof input.showTeacher !== "boolean") fail("showTeacher");
+  if (typeof input.showSpace !== "boolean") fail("showSpace");
+  if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > 180) fail("days");
+  return { kind: input.kind as "group" | "teacher", targetId: parseInstitutionId(input.targetId), showTeacher: input.showTeacher as boolean, showSpace: input.showSpace as boolean, days: input.days as number };
+}
