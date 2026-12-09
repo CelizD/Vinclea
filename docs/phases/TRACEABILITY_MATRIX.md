@@ -45,7 +45,7 @@ Estado a 2026-12-09, rama `ccr-e0dca64b-f4h5rj`, sin integrar en `main`. «Imple
 
 | Requisito | Estado | Evidencia | Pendiente |
 |---|---|---|---|
-| RF-01.02 campus, edificios y pisos | Parcial: crear y leer edificios y pisos; clave compuesta impide asociar espacios de otro campus | `campus-structure-operations.sql`, `structure-reads.sql`, `institution-academics-spaces.sql`, HTTP | Crear/administrar campus; editar y desactivar |
+| RF-01.02 campus, edificios y pisos | Parcial: crear campus (concesión al creador, límite del plan; 402 sin derecho comercial), crear y leer edificios y pisos; clave compuesta impide asociar espacios de otro campus | `campus-structure-operations.sql`, `structure-reads.sql`, `campus-creation.sql`, `institution-academics-spaces.sql`, HTTP | Editar y desactivar campus y los demás elementos |
 | RF-01.03 niveles, grados, programas, semestres, nomenclaturas | Parcial: niveles, programas opcionales y grados/semestres; primaria sin programas y universidad con programas | `academic-structure-operations.sql`, `institution-calendar-structure.sql`, HTTP, e2e | Nomenclaturas configurables; editar y desactivar |
 | RF-01.04 turnos, días lectivos, festivos y bloques | Parcial: turnos, bloques semanales (50 min y otras duraciones), excepciones fechadas, rechazo de invertidos y solapamientos | `calendar-operations.sql`, `institution-calendar-structure.sql`, HTTP, e2e | Calendario anual y festivos; vigencia por periodo; editar |
 | RF-01.05 unidades académicas jerárquicas | Implementado para crear/leer: sin ciclos, mismo campus | `academic-structure-operations.sql`, `institution-calendar-structure.sql` | Reubicar y desactivar |

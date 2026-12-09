@@ -546,7 +546,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"campus:manage"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -564,7 +564,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -624,10 +624,36 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(catalog.status, 200);
       assert.deepEqual((await catalog.json()).levels.map((l) => l.code), ["PRIM"]);
       assert.equal((await get(`/institutions/${fixture(3)}/academic/catalog`)).status, 403);
+      // Campus creation: refused without a commercial right, limited by the plan, granted to the creator.
+      assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).status, 402);
+      await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${fixture(900)}::uuid, 'campus-http', 'Campus HTTP', 1)`;
+      await fixtureAdmin.$executeRaw`INSERT INTO public.plan_entitlements (plan_version_id, key, "limit") VALUES (${fixture(900)}::uuid, 'campuses', 3)`;
+      await fixtureAdmin.$executeRaw`INSERT INTO public.subscriptions (tenant_id, plan_version_id, status, period_start, period_end) VALUES (${fixture(2)}::uuid, ${fixture(900)}::uuid, 'trial', '2027-01-01', '2028-01-01')`;
+      try {
+        assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1", { origin: "https://evil.invalid" })).status, 403);
+        const campusCreated = await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1");
+        assert.equal(campusCreated.status, 201);
+        const newCampus = await campusCreated.json();
+        assert.deepEqual(await (await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).json(), newCampus);
+        assert.equal((await send("/campuses", { code: "NUEVO", name: "Duplicado" }, "c-2")).status, 409);
+        assert.equal((await send("/campuses", { code: "OTRO", name: "Excede el plan" }, "c-3")).status, 409);
+        assert.equal((await send("/campuses", { code: "OTRO", name: "Otra institución" }, "c-3", { tenant: 3 })).status, 403);
+        const afterCreate = await (await get("/me/structure-scope")).json();
+        assert.ok(afterCreate.institutions[0].campuses.some((c) => c.id === newCampus.id));
+        assert.equal((await get(`/institutions/${fixture(2)}/campuses/${newCampus.id}/structure`)).status, 200);
+        assert.equal((await send(`/campuses/${newCampus.id}/buildings`, { code: "N1", name: "Edificio nuevo" }, "c-4")).status, 201);
+      } finally {
+        await fixtureAdmin.$executeRaw`DELETE FROM public.campus_grants WHERE tenant_id = ${fixture(2)}::uuid AND campus_id IN (SELECT id FROM public.campuses WHERE code = 'NUEVO')`;
+        await fixtureAdmin.$executeRaw`DELETE FROM public.buildings WHERE tenant_id = ${fixture(2)}::uuid AND campus_id IN (SELECT id FROM public.campuses WHERE code = 'NUEVO')`;
+        await fixtureAdmin.$executeRaw`DELETE FROM public.campuses WHERE tenant_id = ${fixture(2)}::uuid AND code = 'NUEVO'`;
+        await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions WHERE tenant_id = ${fixture(2)}::uuid AND plan_version_id = ${fixture(900)}::uuid`;
+        await fixtureAdmin.$executeRaw`DELETE FROM public.plan_entitlements WHERE plan_version_id = ${fixture(900)}::uuid`;
+        await fixtureAdmin.$executeRaw`DELETE FROM public.plan_versions WHERE id = ${fixture(900)}::uuid`;
+      }
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

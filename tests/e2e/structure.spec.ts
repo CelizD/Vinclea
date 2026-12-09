@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -45,7 +45,10 @@ test("the server's denial of a campus is announced and no form is offered", asyn
   await mockApi(page, (request, route) => (request.path === "me/structure-scope" ? json(route, 200, scope) : json(route, 403, {})));
   await page.goto("/configuracion/campus");
   await expect(failureBox(page)).toContainText("Acceso denegado");
-  await expect(page.getByRole("button", { name: "Crear" })).toHaveCount(0);
+  // Campus data forms are withheld; only the institution-level campus form (granted by scope) remains.
+  for (const name of ["Crear edificio", "Crear piso", "Crear turno", "Crear unidad académica"]) {
+    await expect(page.getByRole("form", { name })).toHaveCount(0);
+  }
 });
 
 test("creating a building and a floor sends idempotent requests scoped by path", async ({ page }) => {
@@ -151,4 +154,30 @@ test("the academic catalog lists levels and creates a grade without a program", 
   expect(calls.find((call) => call.method === "POST")).toMatchObject({
     path: `institutions/${id(1)}/academic/levels/${id(6)}/grades`, body: { code: "1", name: "Primero", position: 1, programId: null },
   });
+});
+
+test("an administrator without campuses can create the first one and sees plan refusals", async ({ page }) => {
+  let created = false;
+  const empty = { institutions: [{ id: id(1), name: "Colegio Uno", timezone: "UTC", canManageCatalog: true, canCreateCampus: true, campuses: [] }] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, created ? scope : empty);
+    if (request.method === "GET") return json(route, 200, { structure: emptyStructure });
+    if (request.body && (request.body as { code: string }).code === "SIN-PLAN") return json(route, 402, {});
+    created = true;
+    return json(route, 201, { id: id(2), code: "MAIN", name: "Campus Principal" });
+  });
+  await page.goto("/configuracion/campus");
+  await expect(page.getByLabel("Campus", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Crear edificio" })).toHaveCount(0);
+  const form = page.getByRole("form", { name: "Crear campus" });
+  await form.getByLabel("Código").fill("SIN-PLAN");
+  await form.getByLabel("Nombre").fill("Sin plan");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(failureBox(page)).toContainText("El plan de la institución no incluye crear campus");
+  await form.getByLabel("Código").fill("MAIN");
+  await form.getByLabel("Nombre").fill("Campus Principal");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByRole("form", { name: "Crear edificio" })).toBeVisible();
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts[1]).toMatchObject({ path: `institutions/${id(1)}/campuses`, body: { code: "MAIN", name: "Campus Principal" } });
 });

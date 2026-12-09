@@ -197,3 +197,9 @@ export async function readAcademicCatalog(client: PrismaClient, digest: string, 
   const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden" | "invalid"; levels?: Prisma.JsonValue } }>>`SELECT public.read_academic_catalog(${digest}, ${tenantId}::uuid) AS result`;
   return rows[0]?.result;
 }
+
+// F04: campus creation. Refused with not_entitled / limit_reached by the plan's `campuses` right (BR-18).
+export async function createInstitutionCampus(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome | "not_entitled" | "limit_reached"; campus?: Prisma.JsonValue } }>>`SELECT public.create_institution_campus(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}

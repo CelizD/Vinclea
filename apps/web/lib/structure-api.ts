@@ -27,15 +27,16 @@ export function structureFailureMessage(status: number): string {
   switch (status) {
     case 401: return "Tu sesión no está activa.";
     case 403: return "No tienes permiso para configurar este campus o catálogo, o tu sesión no cumple el nivel de verificación requerido.";
+    case 402: return "El plan de la institución no incluye crear campus o no está vigente. La activación de la suscripción se gestiona en plataforma.";
     case 404: return "No se encontró el elemento relacionado (por ejemplo, el edificio, turno o nivel indicado).";
-    case 409: return "El cambio choca con lo existente: código o fecha repetidos, horarios que se traslapan o una clave usada con otros datos.";
+    case 409: return "El cambio choca con lo existente: código o fecha repetidos, horarios que se traslapan una clave usada con otros datos o el límite de campus del plan.";
     case 422: return "Los datos no son válidos. Revísalos e inténtalo de nuevo.";
     default: return "El servicio no está disponible. Inténtalo de nuevo en unos momentos.";
   }
 }
 
 export type ScopeCampus = { id: string; code: string; name: string };
-export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; campuses: ScopeCampus[] };
+export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; campuses: ScopeCampus[] };
 
 /** Loads a resource and exposes a reload; the failure status is kept for the notice. */
 export function useResource<T>(path: string | null) {

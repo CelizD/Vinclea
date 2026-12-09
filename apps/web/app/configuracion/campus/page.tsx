@@ -27,7 +27,7 @@ function parseBlocks(text: string): Array<{ start: string; end: string }> | null
 
 export default function CampusStructurePage() {
   const scope = useResource<{ institutions: ScopeInstitution[] }>("me/structure-scope");
-  const institutions = useMemo(() => (scope.data?.institutions ?? []).filter((item) => item.campuses.length > 0), [scope.data]);
+  const institutions = useMemo(() => (scope.data?.institutions ?? []).filter((item) => item.campuses.length > 0 || item.canCreateCampus), [scope.data]);
   const [institutionId, setInstitutionId] = useState("");
   const [campusId, setCampusId] = useState("");
   useEffect(() => {
@@ -35,7 +35,7 @@ export default function CampusStructurePage() {
   }, [institutions, institutionId]);
   const institution = institutions.find((item) => item.id === institutionId);
   useEffect(() => {
-    if (institution && !institution.campuses.some((item) => item.id === campusId)) setCampusId(institution.campuses[0].id);
+    if (institution && !institution.campuses.some((item) => item.id === campusId)) setCampusId(institution.campuses[0]?.id ?? "");
   }, [institution, campusId]);
 
   const base = institution && campusId ? `institutions/${institution.id}/campuses/${campusId}` : null;
@@ -59,15 +59,21 @@ export default function CampusStructurePage() {
               {institutions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </div>
-          <div className="space-y-1.5">
+          {institution && institution.campuses.length > 0 && <div className="space-y-1.5">
             <Label htmlFor="campus">Campus</Label>
             <select id="campus" value={campusId} onChange={(event) => setCampusId(event.target.value)} className="h-9 w-full rounded-md border bg-background px-3 text-sm">
               {institution?.campuses.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
             </select>
-          </div>
+          </div>}
           {institution && <p className="text-sm text-muted-foreground sm:col-span-2">Zona horaria de la institución: {institution.timezone}. Las horas y fechas se interpretan en esa zona.</p>}
         </CardContent>
       </Card>
+      {institution?.canCreateCampus && (
+        <CreateForm title="Crear campus" path={`institutions/${institution.id}/campuses`} onDone={scope.reload}
+          hint="El campus que crees se te concede automáticamente. El plan de la institución limita cuántos campus puedes crear."
+          fields={[{ name: "code", label: "Código", maxLength: 40 }, { name: "name", label: "Nombre", maxLength: 200 }]}
+          build={(v: Values) => ({ code: v.code, name: v.name })} />
+      )}
       <StructureFailure status={structure.failure} />
       {view && base && (
         <>
