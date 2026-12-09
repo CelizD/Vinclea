@@ -77,6 +77,8 @@ jobs:
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/academic-groups-curriculum.sql
       - name: Teaching assignments and joint sessions SQL suite (F05)
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/teaching-assignments.sql
+      - name: Teacher availability SQL suite (F05)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/teacher-availability.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build

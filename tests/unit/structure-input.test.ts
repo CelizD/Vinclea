@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
-  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -132,5 +132,24 @@ describe("F04 structure input", () => {
     for (const bad of [{ ...joint, groupIds: [id] }, { ...joint, groupIds: [id, id] }, { ...joint, groupIds: [id, "x"] }, { ...joint, groupIds: "a" },
       { ...joint, groupIds: Array.from({ length: 21 }, (_, i) => `00000000-0000-4000-9000-${String(i + 10).padStart(12, "0")}`) }, { ...joint, code: "" }, { ...joint, extra: 1 }, { ...joint, periodId: undefined }])
       expect(() => parseJointSession(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 teacher availability windows and exceptions", () => {
+    expect(parseAvailabilityKind("windows")).toBe("window");
+    expect(parseAvailabilityKind("exceptions")).toBe("exception");
+    for (const bad of ["window", "groups", "__proto__", "", null, 1]) expect(() => parseAvailabilityKind(bad)).toThrow(PlatformInputError);
+    expect(parseTeacherWindow({ weekday: 1, start: "08:00", end: "12:30:00" })).toEqual({ weekday: 1, start: "08:00", end: "12:30:00" });
+    for (const bad of [{ weekday: 0, start: "08:00", end: "09:00" }, { weekday: 8, start: "08:00", end: "09:00" }, { weekday: 1.5, start: "08:00", end: "09:00" },
+      { weekday: 1, start: "09:00", end: "08:00" }, { weekday: 1, start: "09:00", end: "09:00" }, { weekday: 1, start: "8:00", end: "09:00" },
+      { weekday: 1, start: "24:00", end: "25:00" }, { weekday: 1, start: "08:00" }, { weekday: 1, start: "08:00", end: "09:00", x: 1 }, null])
+      expect(() => parseTeacherWindow(bad)).toThrow(PlatformInputError);
+    expect(parseTeacherException({ date: "2027-03-01", kind: "UNAVAILABLE", reason: " Congreso ", windows: [] }))
+      .toEqual({ date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", windows: [] });
+    const replace = { date: "2027-03-08", kind: "REPLACE", reason: "Medio día", windows: [{ start: "08:00", end: "10:00" }] };
+    expect(parseTeacherException(replace)).toEqual(replace);
+    for (const bad of [{ ...replace, windows: [] }, { ...replace, kind: "UNAVAILABLE" }, { ...replace, kind: "OTHER" }, { ...replace, date: "2027-02-30" }, { ...replace, reason: " " },
+      { ...replace, windows: [{ start: "10:00", end: "08:00" }] }, { ...replace, windows: [{ start: "08:00" }] }, { ...replace, windows: "x" }, { ...replace, extra: 1 },
+      { ...replace, windows: Array.from({ length: 21 }, () => ({ start: "08:00", end: "09:00" })) }, { ...replace, windows: [{ start: "08:00", end: "09:00", x: 1 }] }])
+      expect(() => parseTeacherException(bad)).toThrow(PlatformInputError);
   });
 });

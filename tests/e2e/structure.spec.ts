@@ -512,3 +512,64 @@ test("planning screens offer nothing without the planning permission", async ({ 
   await page.goto("/configuracion/curriculo");
   await expect(page.getByText("No tienes permiso para administrar el currículo")).toBeVisible();
 });
+
+test("teacher availability: weekly windows, a day off and replacement hours; missing data is not availability", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(130), code: "2027-A", name: "A", status: "ACTIVE" }, { id: id(131), code: "2026-A", name: "Viejo", status: "ARCHIVED" }],
+    teachers: [{ id: id(132), code: "D1", name: "Docente 1", active: true }], subjects: [], grades: [],
+  };
+  let availability = { windows: [] as unknown[], exceptions: [] as unknown[] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { availability });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/disponibilidad");
+  await expect(page.getByText("el docente no se considera disponible en ningún horario")).toBeVisible();
+  const base = `institutions/${id(1)}/academic/planning/teachers/${id(132)}/availability/${id(130)}`;
+  const weekly = page.getByRole("form", { name: "Agregar horario semanal" });
+  await weekly.getByLabel("Día").selectOption("3");
+  await weekly.getByLabel("Inicio").fill("10:00");
+  await weekly.getByLabel("Fin").fill("09:00");
+  await weekly.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await weekly.getByLabel("Fin").fill("12:00");
+  await weekly.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  expect(calls.find((call) => call.method === "POST")?.path).toBe(`${base}/windows`);
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ weekday: 3, start: "10:00", end: "12:00" });
+  const exception = page.getByRole("form", { name: "Agregar excepción por fecha" });
+  await exception.getByLabel("Fecha").fill("2027-03-01");
+  await exception.getByLabel("Motivo").fill("Congreso");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(2);
+  expect(calls.filter((call) => call.method === "POST")[1].body).toEqual({ date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", windows: [] });
+  await expect(exception.getByLabel("Motivo")).toHaveValue("");
+  await exception.getByLabel("Fecha").fill("2027-03-08");
+  await exception.getByLabel("Motivo").fill("Medio día");
+  await exception.getByLabel("Horarios disponibles (opcional)").fill("08:00-10:00, 11:00-12:00");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(3);
+  expect(calls.filter((call) => call.method === "POST")[2].body).toEqual({ date: "2027-03-08", kind: "REPLACE", reason: "Medio día", windows: [{ start: "08:00", end: "10:00" }, { start: "11:00", end: "12:00" }] });
+  await expect(exception.getByLabel("Motivo")).toHaveValue("");
+  await exception.getByLabel("Motivo").fill("Prueba");
+  await exception.getByLabel("Fecha").fill("2027-03-09");
+  await exception.getByLabel("Horarios disponibles (opcional)").fill("10:00-09:00");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(3);
+  // Listing and deactivation use the availability routes; an archived period offers no edits.
+  availability = { windows: [{ id: id(140), weekday: 3, start: "10:00:00", end: "12:00:00", active: true }], exceptions: [{ id: id(141), date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", active: true, windows: [] }] };
+  await page.reload();
+  await expect(page.getByText("Miércoles 10:00–12:00")).toBeVisible();
+  await expect(page.getByText("No disponible todo el día")).toBeVisible();
+  await page.getByRole("button", { name: "Desactivar disponibilidad Miércoles 10:00" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/availability/windows/${id(140)}/activation`);
+  await page.getByLabel("Periodo", { exact: true }).selectOption(id(131));
+  await expect(page.getByText("Periodo archivado: la disponibilidad no se edita.")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Agregar horario semanal" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Desactivar/ })).toHaveCount(0);
+});

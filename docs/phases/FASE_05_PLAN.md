@@ -11,7 +11,7 @@ Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `
 | 1 | Periodos, materias y docentes: crear, editar, baja/alta, transición de estado del periodo; API, pantalla `/configuracion/planificacion`, pruebas | **Hecha** (migración `20261209120000_academic_planning_catalogs`) |
 | 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración); pantallas `/configuracion/grupos` y `/configuracion/curriculo` | **Hecha** (migración `20261209130000_academic_groups_curriculum`) |
 | 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21); pantalla `/configuracion/asignaciones` | **Hecha** (migración `20261209140000_teaching_assignments_joint_sessions`) |
-| 4 | Disponibilidad docente recurrente y excepciones (RF-03.02) | Pendiente |
+| 4 | Disponibilidad docente recurrente y excepciones (RF-03.02); pantalla `/configuracion/disponibilidad` | **Hecha** (migración `20261209150000_teacher_availability`) |
 | 5 | Bloques consecutivos y reglas de carga (RF-03.03, RF-03.05) | Pendiente |
 
 ## Rebanada 1
@@ -40,3 +40,11 @@ Decisiones **candidatas** (sin aprobar): un docente por grupo y materia (el mism
 - Migración: tablas `teaching_assignments`, `joint_sessions`, `joint_session_members` (RLS forzada, claves compuestas: el miembro repite materia y docente y la base de datos rechaza un grupo cuya asignación difiera), funciones `set_teaching_assignment`, `set_assignment_active`, `create_joint_session`, `set_joint_session_active`, `read_teaching_plan`.
 - Pruebas: `teaching-assignments.sql` (incluye inserción directa que viola la FK compuesta), HTTP real, unitarias de parsers, e2e de la pantalla.
 - Pendiente/riesgo: la capacidad conjunta se informa pero aún no se compara con ningún espacio; no hay edición del vínculo (se desactiva y se crea otro); sin paginación.
+
+## Rebanada 4
+
+Decisiones **candidatas** (sin aprobar): la disponibilidad se declara por docente y periodo (ventanas por día ISO, intervalos [inicio, fin), sin traslape entre ventanas activas); una excepción por fecha deja el día **no disponible** o **reemplaza** las ventanas semanales por las suyas (la excepción prevalece, estilo BR-23); una excepción activa por docente, periodo y fecha, dentro de las fechas del periodo; un docente **sin disponibilidad declarada no se considera disponible** (`teacher_is_available` devuelve falso: un dato ausente nunca vuelve válida una sesión); una sesión está disponible solo si su intervalo queda cubierto por completo por las ventanas de ese día (ventanas adyacentes se suman); periodo archivado no se edita (BR-02); se desactiva, no se borra (BR-03).
+
+- Migración: tablas `teacher_availability_windows` (exclusión por traslape solo entre activas), `teacher_availability_exceptions` (única activa por fecha), `teacher_exception_windows`; funciones `add_teacher_window`, `add_teacher_exception`, `set_teacher_availability_active`, `read_teacher_availability` y el ayudante interno `teacher_is_available` (sin permiso para la API; lo usarán el validador y el solver).
+- Pruebas: `teacher-availability.sql` (incluye el ayudante: dentro, fuera, hueco entre ventanas, día de excepción, reemplazo, docente sin datos, otro tenant), HTTP real, unitarias de parsers y e2e de la pantalla.
+- Pendiente/riesgo: el ayudante aún no se invoca desde ninguna sesión (no existen sesiones hasta el solver/validador); la zona horaria de la institución se aplica al interpretar las horas fuera de esta capa; sin paginación.

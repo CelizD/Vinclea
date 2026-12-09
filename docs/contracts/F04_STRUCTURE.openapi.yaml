@@ -600,6 +600,44 @@ paths:
         "201": { description: "{ id, active }" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/teachers/{teacherId}/availability/{periodId}:
+    get:
+      operationId: readTeacherAvailability
+      summary: Weekly windows and dated exceptions of a teacher in a period.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: teacherId, in: path, required: true, schema: { type: string, format: uuid } }, { name: periodId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { description: "{ availability: { windows: [{ id, weekday, start, end, active }], exceptions: [{ id, date, kind, reason, active, windows }] } }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /institutions/{tenantId}/academic/planning/teachers/{teacherId}/availability/{periodId}/windows:
+    post:
+      operationId: addTeacherWindow
+      summary: Add a weekly window { weekday 1..7, start, end } (half-open, HH:MM[:SS]). Overlap with an active window is 409; an archived period is 409.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: teacherId, in: path, required: true, schema: { type: string, format: uuid } }, { name: periodId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: The window. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/teachers/{teacherId}/availability/{periodId}/exceptions:
+    post:
+      operationId: addTeacherException
+      summary: Add a dated exception { date, kind UNAVAILABLE|REPLACE, reason, windows }. UNAVAILABLE takes no windows, REPLACE 1..20. The date must be inside the period; one active exception per date (409).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: teacherId, in: path, required: true, schema: { type: string, format: uuid } }, { name: periodId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: The exception. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/availability/{kind}/{itemId}/activation:
+    post:
+      operationId: setTeacherAvailabilityActive
+      summary: Deactivate or reactivate a window or an exception (kind = windows | exceptions); reactivating into an occupied slot or date is 409.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: kind, in: path, required: true, schema: { type: string, enum: [windows, exceptions] } }, { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: "{ kind, id, active }" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 components:
   securitySchemes:
     BrowserSession:

@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException } from "../structure/input";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -140,6 +140,13 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         createJointSession(authClient, sessionDigest(secret), t, campus, input, key),
       jointActive: (secret: string, t: string, campus: string, joint: string, active: boolean, key: string) =>
         setJointSessionActive(authClient, sessionDigest(secret), t, campus, joint, active, key),
+      availability: (secret: string, t: string, teacher: string, period: string) => readTeacherAvailability(authClient, sessionDigest(secret), t, teacher, period),
+      availabilityWindow: (secret: string, t: string, teacher: string, period: string, input: ReturnType<typeof parseTeacherWindow>, key: string) =>
+        addTeacherWindow(authClient, sessionDigest(secret), t, teacher, period, input, key),
+      availabilityException: (secret: string, t: string, teacher: string, period: string, input: ReturnType<typeof parseTeacherException>, key: string) =>
+        addTeacherException(authClient, sessionDigest(secret), t, teacher, period, input, key),
+      availabilityActive: (secret: string, t: string, kind: "window" | "exception", item: string, active: boolean, key: string) =>
+        setTeacherAvailabilityActive(authClient, sessionDigest(secret), t, kind, item, active, key),
       curriculum: (secret: string, t: string) => readCurriculum(authClient, sessionDigest(secret), t),
       curriculumSet: (secret: string, t: string, input: ReturnType<typeof parseCurriculum>, key: string) =>
         setCurriculumEntry(authClient, sessionDigest(secret), t, input, key),
@@ -746,6 +753,35 @@ export class InstitutionStructureController {
   jointActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("jointId") jointId: unknown, @Body() body: unknown) {
     return this.mutate("joint", { cookie, origin, site, key }, { tenantId, campusId, jointId }, body, parseActivation,
       (secret, id, input, k) => this.auth.structure.jointActive(secret, id.tenantId, id.campusId, id.jointId, input.active, k));
+  }
+
+  @Get("institutions/:tenantId/academic/planning/teachers/:teacherId/availability/:periodId")
+  @Header("Cache-Control", "private, no-store")
+  teacherAvailability(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("teacherId") teacherId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, teacherId, periodId }, "availability", (secret, id) => this.auth.structure.availability(secret, id.tenantId, id.teacherId, id.periodId));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/teachers/:teacherId/availability/:periodId/windows")
+  @Header("Cache-Control", "private, no-store")
+  teacherWindow(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("teacherId") teacherId: unknown, @Param("periodId") periodId: unknown, @Body() body: unknown) {
+    return this.mutate("window", { cookie, origin, site, key }, { tenantId, teacherId, periodId }, body, parseTeacherWindow,
+      (secret, id, input, k) => this.auth.structure.availabilityWindow(secret, id.tenantId, id.teacherId, id.periodId, input, k));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/teachers/:teacherId/availability/:periodId/exceptions")
+  @Header("Cache-Control", "private, no-store")
+  teacherException(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("teacherId") teacherId: unknown, @Param("periodId") periodId: unknown, @Body() body: unknown) {
+    return this.mutate("exception", { cookie, origin, site, key }, { tenantId, teacherId, periodId }, body, parseTeacherException,
+      (secret, id, input, k) => this.auth.structure.availabilityException(secret, id.tenantId, id.teacherId, id.periodId, input, k));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/availability/:kind/:itemId/activation")
+  @Header("Cache-Control", "private, no-store")
+  availabilityActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("kind") kind: unknown, @Param("itemId") itemId: unknown, @Body() body: unknown) {
+    let parsedKind: ReturnType<typeof parseAvailabilityKind>;
+    try { parsedKind = parseAvailabilityKind(kind); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    return this.mutate("item", { cookie, origin, site, key }, { tenantId, itemId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.availabilityActive(secret, id.tenantId, parsedKind, id.itemId, input.active, k));
   }
 
   @Get("institutions/:tenantId/academic/planning/curriculum")

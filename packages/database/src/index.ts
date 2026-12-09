@@ -256,6 +256,29 @@ export async function readTeachingPlan(client: PrismaClient, digest: string, ten
   return rows[0]?.result;
 }
 
+// F05 slice 4: teacher availability (weekly windows per period and dated exceptions).
+export type AvailabilityOutcome = StructureOutcome | "overlap";
+
+export async function addTeacherWindow(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string, input: { weekday: number; start: string; end: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; window?: Prisma.JsonValue } }>>`SELECT public.add_teacher_window(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid, ${input.weekday}::integer, ${input.start}, ${input.end}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function addTeacherException(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string, input: { date: string; kind: "UNAVAILABLE" | "REPLACE"; reason: string; windows: Array<{ start: string; end: string }> }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; exception?: Prisma.JsonValue } }>>`SELECT public.add_teacher_exception(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid, ${input.date}::date, ${input.kind}, ${input.reason}, ${JSON.stringify(input.windows)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setTeacherAvailabilityActive(client: PrismaClient, digest: string, tenantId: string, kind: "window" | "exception", itemId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; item?: Prisma.JsonValue } }>>`SELECT public.set_teacher_availability_active(${digest}, ${tenantId}::uuid, ${kind}, ${itemId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readTeacherAvailability(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; availability?: Prisma.JsonValue } }>>`SELECT public.read_teacher_availability(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
