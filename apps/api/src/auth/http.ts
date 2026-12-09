@@ -1,8 +1,8 @@
 import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
-  Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
+  Param, Patch, Put, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock } from "../structure/input";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -148,6 +148,24 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       availabilityActive: (secret: string, t: string, kind: "window" | "exception", item: string, active: boolean, key: string) =>
         setTeacherAvailabilityActive(authClient, sessionDigest(secret), t, kind, item, active, key),
       suggestions: (secret: string, t: string, campus: string, period: string) => suggestTeachingAssignments(authClient, sessionDigest(secret), t, campus, period),
+      spaces: (secret: string, t: string, campus: string) => readSpaces(authClient, sessionDigest(secret), t, campus),
+      spaceCreate: (secret: string, t: string, campus: string, input: ReturnType<typeof parseSpace>, key: string) => createSpace(authClient, sessionDigest(secret), t, campus, input, key),
+      spaceUpdate: (secret: string, t: string, campus: string, space: string, input: ReturnType<typeof parseSpaceEdit>, key: string) => updateSpace(authClient, sessionDigest(secret), t, campus, space, input, key),
+      spaceActive: (secret: string, t: string, campus: string, space: string, active: boolean, key: string) => setSpaceActive(authClient, sessionDigest(secret), t, campus, space, active, key),
+      equipmentCreate: (secret: string, t: string, input: ReturnType<typeof parseCodeName>, key: string) => createEquipmentType(authClient, sessionDigest(secret), t, input, key),
+      equipmentActive: (secret: string, t: string, equipment: string, active: boolean, key: string) => setEquipmentActive(authClient, sessionDigest(secret), t, equipment, active, key),
+      spaceEquipment: (secret: string, t: string, campus: string, space: string, equipment: string, quantity: number, key: string) => setSpaceEquipment(authClient, sessionDigest(secret), t, campus, space, equipment, quantity, key),
+      spaceWindow: (secret: string, t: string, campus: string, space: string, input: ReturnType<typeof parseSpaceWindow>, key: string) => addSpaceWindow(authClient, sessionDigest(secret), t, campus, space, input, key),
+      spaceWindowActive: (secret: string, t: string, campus: string, window: string, active: boolean, key: string) => setSpaceWindowActive(authClient, sessionDigest(secret), t, campus, window, active, key),
+      reservationCreate: (secret: string, t: string, campus: string, space: string, input: ReturnType<typeof parseReservation>, key: string) => createSpaceReservation(authClient, sessionDigest(secret), t, campus, space, input, key),
+      reservationCancel: (secret: string, t: string, campus: string, reservation: string, key: string) => cancelSpaceReservation(authClient, sessionDigest(secret), t, campus, reservation, key),
+      spaceRules: (secret: string, t: string) => readSpaceRules(authClient, sessionDigest(secret), t),
+      spaceRuleSet: (secret: string, t: string, entry: string, input: ReturnType<typeof parseSpaceRule>, key: string) => setCurriculumSpaceRule(authClient, sessionDigest(secret), t, entry, input, key),
+      groupNeed: (secret: string, t: string, campus: string, group: string, requiresAccessible: boolean, key: string) => setGroupSpaceNeed(authClient, sessionDigest(secret), t, campus, group, requiresAccessible, key),
+      spacePlan: (secret: string, t: string, campus: string, period: string) => readSpacePlan(authClient, sessionDigest(secret), t, campus, period),
+      spaceAssign: (secret: string, t: string, campus: string, input: ReturnType<typeof parseSpaceAssignment>, key: string) => setSpaceAssignment(authClient, sessionDigest(secret), t, campus, input, key),
+      spaceAssignLock: (secret: string, t: string, campus: string, assignment: string, locked: boolean, key: string) => setSpaceAssignmentLock(authClient, sessionDigest(secret), t, campus, assignment, locked, key),
+      spaceAssignActive: (secret: string, t: string, campus: string, assignment: string, active: boolean, key: string) => setSpaceAssignmentActive(authClient, sessionDigest(secret), t, campus, assignment, active, key),
       requirements: (secret: string, t: string, campus: string, period: string) => readSessionRequirements(authClient, sessionDigest(secret), t, campus, period),
       curriculumBlocks: (secret: string, t: string, entry: string, blocks: number, key: string) =>
         setCurriculumBlocks(authClient, sessionDigest(secret), t, entry, blocks, key),
@@ -793,6 +811,129 @@ export class InstitutionStructureController {
   @Header("Cache-Control", "private, no-store")
   sessionRequirements(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
     return this.read(cookie, { tenantId, campusId, periodId }, "readiness", (secret, id) => this.auth.structure.requirements(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Get("institutions/:tenantId/spaces/campuses/:campusId")
+  @Header("Cache-Control", "private, no-store")
+  readSpacesOfCampus(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown) {
+    return this.read(cookie, { tenantId, campusId }, "spaces", (secret, id) => this.auth.structure.spaces(secret, id.tenantId, id.campusId));
+  }
+
+  @Get("institutions/:tenantId/spaces/campuses/:campusId/plan/:periodId")
+  @Header("Cache-Control", "private, no-store")
+  readSpacePlanOfCampus(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "plan", (secret, id) => this.auth.structure.spacePlan(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Get("institutions/:tenantId/spaces/rules")
+  @Header("Cache-Control", "private, no-store")
+  readSpaceUsageRules(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
+    return this.read(cookie, { tenantId }, "rules", (secret, id) => this.auth.structure.spaceRules(secret, id.tenantId));
+  }
+
+  @Post("institutions/:tenantId/spaces/equipment")
+  @Header("Cache-Control", "private, no-store")
+  createEquipment(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Body() body: unknown) {
+    return this.mutate("equipment", { cookie, origin, site, key }, { tenantId }, body, parseCodeName,
+      (secret, id, input, k) => this.auth.structure.equipmentCreate(secret, id.tenantId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/equipment/:equipmentId/activation")
+  @Header("Cache-Control", "private, no-store")
+  equipmentActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("equipmentId") equipmentId: unknown, @Body() body: unknown) {
+    return this.mutate("equipment", { cookie, origin, site, key }, { tenantId, equipmentId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.equipmentActive(secret, id.tenantId, id.equipmentId, input.active, k));
+  }
+
+  @Put("institutions/:tenantId/spaces/rules/:entryId")
+  @Header("Cache-Control", "private, no-store")
+  putSpaceRule(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("entryId") entryId: unknown, @Body() body: unknown) {
+    return this.mutate("rule", { cookie, origin, site, key }, { tenantId, entryId }, body, parseSpaceRule,
+      (secret, id, input, k) => this.auth.structure.spaceRuleSet(secret, id.tenantId, id.entryId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/spaces")
+  @Header("Cache-Control", "private, no-store")
+  createSpaceInCampus(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
+    return this.mutate("space", { cookie, origin, site, key }, { tenantId, campusId }, body, parseSpace,
+      (secret, id, input, k) => this.auth.structure.spaceCreate(secret, id.tenantId, id.campusId, input, k));
+  }
+
+  @Patch("institutions/:tenantId/spaces/campuses/:campusId/spaces/:spaceId")
+  @Header("Cache-Control", "private, no-store")
+  editSpace(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("spaceId") spaceId: unknown, @Body() body: unknown) {
+    return this.mutate("space", { cookie, origin, site, key }, { tenantId, campusId, spaceId }, body, parseSpaceEdit,
+      (secret, id, input, k) => this.auth.structure.spaceUpdate(secret, id.tenantId, id.campusId, id.spaceId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/spaces/:spaceId/activation")
+  @Header("Cache-Control", "private, no-store")
+  spaceActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("spaceId") spaceId: unknown, @Body() body: unknown) {
+    return this.mutate("space", { cookie, origin, site, key }, { tenantId, campusId, spaceId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.spaceActive(secret, id.tenantId, id.campusId, id.spaceId, input.active, k));
+  }
+
+  @Put("institutions/:tenantId/spaces/campuses/:campusId/spaces/:spaceId/equipment/:equipmentId")
+  @Header("Cache-Control", "private, no-store")
+  putSpaceEquipment(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("spaceId") spaceId: unknown, @Param("equipmentId") equipmentId: unknown, @Body() body: unknown) {
+    return this.mutate("equipment", { cookie, origin, site, key }, { tenantId, campusId, spaceId, equipmentId }, body, parseEquipmentQuantity,
+      (secret, id, input, k) => this.auth.structure.spaceEquipment(secret, id.tenantId, id.campusId, id.spaceId, id.equipmentId, input.quantity, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/spaces/:spaceId/windows")
+  @Header("Cache-Control", "private, no-store")
+  addWindow(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("spaceId") spaceId: unknown, @Body() body: unknown) {
+    return this.mutate("window", { cookie, origin, site, key }, { tenantId, campusId, spaceId }, body, parseSpaceWindow,
+      (secret, id, input, k) => this.auth.structure.spaceWindow(secret, id.tenantId, id.campusId, id.spaceId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/windows/:windowId/activation")
+  @Header("Cache-Control", "private, no-store")
+  windowActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("windowId") windowId: unknown, @Body() body: unknown) {
+    return this.mutate("window", { cookie, origin, site, key }, { tenantId, campusId, windowId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.spaceWindowActive(secret, id.tenantId, id.campusId, id.windowId, input.active, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/spaces/:spaceId/reservations")
+  @Header("Cache-Control", "private, no-store")
+  addReservation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("spaceId") spaceId: unknown, @Body() body: unknown) {
+    return this.mutate("reservation", { cookie, origin, site, key }, { tenantId, campusId, spaceId }, body, parseReservation,
+      (secret, id, input, k) => this.auth.structure.reservationCreate(secret, id.tenantId, id.campusId, id.spaceId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/reservations/:reservationId/cancel")
+  @Header("Cache-Control", "private, no-store")
+  cancelReservation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("reservationId") reservationId: unknown, @Body() body: unknown) {
+    return this.mutate("reservation", { cookie, origin, site, key }, { tenantId, campusId, reservationId }, body, () => ({}),
+      (secret, id, input, k) => this.auth.structure.reservationCancel(secret, id.tenantId, id.campusId, id.reservationId, k));
+  }
+
+  @Put("institutions/:tenantId/spaces/campuses/:campusId/groups/:groupId/need")
+  @Header("Cache-Control", "private, no-store")
+  putGroupNeed(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("groupId") groupId: unknown, @Body() body: unknown) {
+    return this.mutate("need", { cookie, origin, site, key }, { tenantId, campusId, groupId }, body, parseGroupNeed,
+      (secret, id, input, k) => this.auth.structure.groupNeed(secret, id.tenantId, id.campusId, id.groupId, input.requiresAccessible, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/assignments")
+  @Header("Cache-Control", "private, no-store")
+  assignSpace(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
+    return this.mutate("assignment", { cookie, origin, site, key }, { tenantId, campusId }, body, parseSpaceAssignment,
+      (secret, id, input, k) => this.auth.structure.spaceAssign(secret, id.tenantId, id.campusId, input, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/assignments/:assignmentId/lock")
+  @Header("Cache-Control", "private, no-store")
+  lockSpaceAssignment(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("assignmentId") assignmentId: unknown, @Body() body: unknown) {
+    return this.mutate("assignment", { cookie, origin, site, key }, { tenantId, campusId, assignmentId }, body, parseLock,
+      (secret, id, input, k) => this.auth.structure.spaceAssignLock(secret, id.tenantId, id.campusId, id.assignmentId, input.locked, k));
+  }
+
+  @Post("institutions/:tenantId/spaces/campuses/:campusId/assignments/:assignmentId/activation")
+  @Header("Cache-Control", "private, no-store")
+  spaceAssignmentActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("assignmentId") assignmentId: unknown, @Body() body: unknown) {
+    return this.mutate("assignment", { cookie, origin, site, key }, { tenantId, campusId, assignmentId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.spaceAssignActive(secret, id.tenantId, id.campusId, id.assignmentId, input.active, k));
   }
 
   @Get("institutions/:tenantId/academic/planning/campuses/:campusId/requirements/:periodId/suggestions")

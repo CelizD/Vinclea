@@ -11,6 +11,8 @@ const sections = [
   { href: "/configuracion/disponibilidad", label: "Disponibilidad docente" },
   { href: "/configuracion/curriculo", label: "Currículo" },
   { href: "/configuracion/preparacion", label: "Preparación" },
+  { href: "/configuracion/espacios", label: "Espacios" },
+  { href: "/configuracion/uso-espacios", label: "Uso de espacios" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

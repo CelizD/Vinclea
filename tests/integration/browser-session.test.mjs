@@ -546,7 +546,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -564,7 +564,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -875,6 +875,80 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await get(`/institutions/${fixture(2)}${planPath}/campuses/${fixture(5)}/requirements/${periodB.id}/suggestions`)).status, 403);
       assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/${fixture(999)}/suggestions`)).status, 404);
       assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/x/suggestions`)).status, 422);
+      // F06: spaces, equipment, windows, reservations, usage rules and manual assignment.
+      const spBase = `/spaces/campuses/${fixture(4)}`;
+      const put = (suffix, body, key, { session = elevatedCookie, origin = trustedOrigin, tenant = 2 } = {}) =>
+        fetch(base + structurePath(suffix, tenant), { method: "PUT", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body) });
+      const spaceBody = { floorId, code: "LAB1", name: "Laboratorio 1", kind: "LABORATORY", capacity: 60, accessible: true };
+      const spaceCreated = await send(`${spBase}/spaces`, spaceBody, "sp-1");
+      assert.equal(spaceCreated.status, 201);
+      const space = await spaceCreated.json();
+      assert.equal(space.kind, "LABORATORY");
+      assert.deepEqual(await (await send(`${spBase}/spaces`, spaceBody, "sp-1")).json(), space);
+      assert.equal((await send(`${spBase}/spaces`, { ...spaceBody, name: "Otro" }, "sp-1")).status, 409);
+      assert.equal((await send(`${spBase}/spaces`, spaceBody, "sp-2")).status, 409);
+      assert.equal((await send(`${spBase}/spaces`, { ...spaceBody, code: "X", capacity: 0 }, "sp-3")).status, 422);
+      assert.equal((await send(`${spBase}/spaces`, { ...spaceBody, code: "X", kind: "GYM" }, "sp-4")).status, 422);
+      assert.equal((await send(`${spBase}/spaces`, { ...spaceBody, code: "X", extra: 1 }, "sp-5")).status, 422);
+      assert.equal((await send(`${spBase}/spaces`, { ...spaceBody, code: "X", floorId: fixture(999) }, "sp-6")).status, 404);
+      assert.equal((await send(`${spBase}/spaces`, spaceBody, "sp-7", { session: "" })).status, 401);
+      assert.equal((await send(`${spBase}/spaces`, spaceBody, "sp-7", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(`${spBase}/spaces`, spaceBody, "sp-7", { tenant: 3 })).status, 403);
+      assert.equal((await send(`/spaces/campuses/${fixture(5)}/spaces`, { ...spaceBody, code: "Y" }, "sp-8")).status, 403);
+      assert.equal((await send(`${spBase}/spaces`, spaceBody, "sp-9", { session: ordinaryCookie })).status, 401);
+      assert.equal((await patch(`${spBase}/spaces/${space.id}`, { name: "Lab uno", kind: "LABORATORY", capacity: 60, accessible: true }, "sp-10")).status, 200);
+      assert.equal((await patch(`${spBase}/spaces/${space.id}`, { name: "Lab", kind: "LABORATORY", capacity: 60 }, "sp-11")).status, 422);
+      const equipment = await (await send("/spaces/equipment", { code: "PC", name: "Computadores" }, "eq-1")).json();
+      assert.equal((await send("/spaces/equipment", { code: "PC", name: "Otro" }, "eq-2")).status, 409);
+      assert.equal((await put(`${spBase}/spaces/${space.id}/equipment/${equipment.id}`, { quantity: 30 }, "eq-3")).status, 200);
+      assert.equal((await put(`${spBase}/spaces/${space.id}/equipment/${equipment.id}`, { quantity: -1 }, "eq-4")).status, 422);
+      assert.equal((await put(`${spBase}/spaces/${space.id}/equipment/${fixture(999)}`, { quantity: 1 }, "eq-5")).status, 404);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/windows`, { weekday: 1, start: "08:00", end: "12:00" }, "sw-1")).status, 201);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/windows`, { weekday: 1, start: "11:00", end: "13:00" }, "sw-2")).status, 409);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/windows`, { weekday: 9, start: "08:00", end: "12:00" }, "sw-3")).status, 422);
+      const reservationBody = { start: "2027-03-01T08:00:00Z", end: "2027-03-01T10:00:00Z", label: "Informática", kind: "RESERVATION", seats: null };
+      const reservation = await (await send(`${spBase}/spaces/${space.id}/reservations`, reservationBody, "rs-1")).json();
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, { ...reservationBody, start: "2027-03-01T09:00:00Z", end: "2027-03-01T11:00:00Z" }, "rs-2")).status, 409);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, { ...reservationBody, start: "2027-03-01T10:00:00Z", end: "2027-03-01T11:00:00Z", kind: "BLOCK", label: "Mantenimiento" }, "rs-3")).status, 201);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, { ...reservationBody, end: "2027-03-01T07:00:00Z" }, "rs-4")).status, 422);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, { ...reservationBody, start: "mañana" }, "rs-5")).status, 422);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, { ...reservationBody, kind: "BLOCK", seats: 3, start: "2027-04-01T08:00:00Z", end: "2027-04-01T09:00:00Z" }, "rs-6")).status, 422);
+      assert.equal((await send(`${spBase}/reservations/${reservation.id}/cancel`, {}, "rs-7")).status, 201);
+      assert.equal((await send(`${spBase}/reservations/${reservation.id}/cancel`, {}, "rs-8")).status, 409);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/reservations`, reservationBody, "rs-9")).status, 201);
+      const spaceRead = await (await get(`/institutions/${fixture(2)}${spBase}`)).json();
+      assert.equal(spaceRead.spaces.spaces.length, 1);
+      assert.equal(spaceRead.spaces.equipment[0].code, "PC");
+      assert.equal((await get(`/institutions/${fixture(2)}${spBase}`, "")).status, 401);
+      assert.equal((await get(`/institutions/${fixture(2)}/spaces/campuses/${fixture(5)}`)).status, 403);
+      assert.equal((await get(`/institutions/${fixture(2)}/spaces/campuses/${fixture(999)}`)).status, 403);
+      // Usage rule and group need: the rule is institution-wide and replaces the previous one.
+      const ruleBody = { kind: "LABORATORY", preferredFloor: 1, equipment: [{ equipmentId: equipment.id, quantity: 25 }] };
+      assert.equal((await put(`/spaces/rules/${entry.id}`, ruleBody, "ru-1")).status, 200);
+      assert.equal((await put(`/spaces/rules/${entry.id}`, { ...ruleBody, kind: "GYM" }, "ru-2")).status, 422);
+      assert.equal((await put(`/spaces/rules/${entry.id}`, { ...ruleBody, equipment: [ruleBody.equipment[0], ruleBody.equipment[0]] }, "ru-3")).status, 422);
+      assert.equal((await put(`/spaces/rules/${fixture(999)}`, ruleBody, "ru-4")).status, 404);
+      assert.equal((await put(`/spaces/rules/${entry.id}`, ruleBody, "ru-5", { session: ordinaryCookie })).status, 401);
+      assert.equal((await (await get(`/institutions/${fixture(2)}/spaces/rules`)).json()).rules.length, 1);
+      const spaceGroup = await (await send(groupsPath, { periodId: periodB.id, gradeId: gradeForGroups.id, code: "SP1", size: 30 }, "gn-0")).json();
+      assert.equal((await put(`${spBase}/groups/${spaceGroup.id}/need`, { requiresAccessible: true }, "gn-1")).status, 200);
+      assert.equal((await put(`${spBase}/groups/${spaceGroup.id}/need`, { requiresAccessible: "yes" }, "gn-2")).status, 422);
+      // Manual assignment is validated; a locked one cannot be deactivated.
+      const classroom = await (await send(`${spBase}/spaces`, { floorId, code: "A101", name: "Aula 101", kind: "CLASSROOM", capacity: 60, accessible: true }, "sp-12")).json();
+      const assignBody = { groupId: spaceGroup.id, subjectId: subjectC.id, spaceId: classroom.id };
+      assert.equal((await send(`${spBase}/assignments`, assignBody, "sa-1")).status, 422);
+      const spaceAssigned = await send(`${spBase}/assignments`, { ...assignBody, spaceId: space.id }, "sa-2");
+      assert.equal(spaceAssigned.status, 201);
+      const assignment = await spaceAssigned.json();
+      assert.equal((await send(`${spBase}/assignments/${assignment.id}/lock`, { locked: true }, "sa-3")).status, 201);
+      assert.equal((await send(`${spBase}/assignments/${assignment.id}/activation`, { active: false }, "sa-4")).status, 409);
+      assert.equal((await send(`${spBase}/spaces/${space.id}/activation`, { active: false }, "sa-5")).status, 409);
+      const plan = await (await get(`/institutions/${fixture(2)}${spBase}/plan/${periodB.id}`)).json();
+      assert.equal(plan.plan.assignments[0].valid, true);
+      assert.equal(plan.plan.assignments[0].locked, true);
+      assert.equal(plan.plan.needs[0].requiresAccessible, true);
+      assert.equal((await get(`/institutions/${fixture(2)}${spBase}/plan/${fixture(999)}`)).status, 404);
+      assert.equal((await get(`/institutions/${fixture(2)}${spBase}/plan/x`)).status, 422);
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);
@@ -944,7 +1018,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);
