@@ -591,6 +591,9 @@ test("the readiness report lists what is missing instead of hiding it", async ({
     if (request.path === "me/structure-scope") return json(route, 200, scope);
     if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
     if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.endsWith("/suggestions")) {
+      return json(route, 200, { suggestions: { proposals: [{ groupId: id(154), subjectId: id(151), teacherId: id(152), requiredMinutes: 180, remainingMinutesAfter: 60 }], unmatched: [] } });
+    }
     if (request.path.includes("/requirements/")) {
       const requirement = { kind: "joint", subjectId: id(151), teacherId: id(152), groupIds: [id(153), id(154)], occupants: 45, sessionsPerWeek: 2, minutesPerBlock: 45, consecutiveBlocks: 2, minutesPerSession: 90, weeklyMinutes: 180 };
       const issues = ready ? [] : [{ type: "unassigned", groupId: id(154), subjectId: id(151) }, { type: "teacher_without_availability", teacherId: id(152) }, { type: "insufficient_availability", teacherId: id(152), requiredMinutes: 460, availableMinutes: 240 }];
@@ -605,6 +608,7 @@ test("the readiness report lists what is missing instead of hiding it", async ({
   await expect(issues).toContainText("El docente D1 no tiene disponibilidad declarada en este periodo.");
   await expect(issues).toContainText("tiene 240 min semanales disponibles y necesita 460");
   await expect(page.getByRole("list", { name: "Sesiones requeridas" })).toContainText("Conjunta · MAT · docente D1 · grupos 1A, 1B · 45 ocupantes · 2 sesiones de 90 min (2 bloques seguidos de 45) = 180 min por semana");
+  await expect(page.getByRole("list", { name: "Sugerencias" })).toContainText("Grupo 1B · MAT: sugerido D1 (180 min por semana; le quedarían 60).");
   expect(calls.find((call) => call.path.includes("/requirements/"))?.path).toBe(`institutions/${id(1)}/academic/planning/campuses/${id(2)}/requirements/${id(150)}`);
   ready = true;
   await page.reload();

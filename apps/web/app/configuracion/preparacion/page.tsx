@@ -9,6 +9,7 @@ type Item = { id: string; code: string; name: string; active: boolean };
 type Planning = { periods: Array<{ id: string; code: string; name: string; status: string }>; subjects: Item[]; teachers: Item[] };
 type Requirement = { kind: "single" | "joint"; subjectId: string; teacherId: string; groupIds: string[]; occupants: number; sessionsPerWeek: number; minutesPerBlock: number; consecutiveBlocks: number; minutesPerSession: number; weeklyMinutes: number };
 type Issue = { type: string; groupId?: string; subjectId?: string; teacherId?: string; jointSessionId?: string; requiredMinutes?: number; availableMinutes?: number };
+type Proposal = { groupId: string; subjectId: string; teacherId: string; requiredMinutes: number; remainingMinutesAfter: number };
 type Group = { id: string; periodId: string; code: string };
 
 export default function PlanningReadinessPage() {
@@ -32,6 +33,8 @@ export default function PlanningReadinessPage() {
   const groups = useResource<{ groups: Group[] }>(institution && campusId ? `institutions/${institution.id}/academic/planning/campuses/${campusId}/groups` : null);
   const report = useResource<{ readiness: { ready: boolean; requirements: Requirement[]; issues: Issue[] } }>(
     institution && campusId && periodId ? `institutions/${institution.id}/academic/planning/campuses/${campusId}/requirements/${periodId}` : null);
+  const suggestions = useResource<{ suggestions: { proposals: Proposal[]; unmatched: Array<{ groupId: string; subjectId: string; requiredMinutes: number }> } }>(
+    institution && campusId && periodId ? `institutions/${institution.id}/academic/planning/campuses/${campusId}/requirements/${periodId}/suggestions` : null);
   const subjects = planning.data?.planning.subjects ?? [];
   const teachers = planning.data?.planning.teachers ?? [];
   const groupCode = (id: string) => groups.data?.groups.find((group) => group.id === id)?.code ?? "grupo";
@@ -95,6 +98,19 @@ export default function PlanningReadinessPage() {
                 </ul>
               )}
               <p className="text-xs text-muted-foreground">Este informe no genera horarios ni publica nada; solo muestra si los datos de planificación están completos.</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle>Sugerencias de docente (candidata)</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-muted-foreground">Propuesta automática solo de lectura: considera la disponibilidad semanal declarada y no la competencia del docente en la materia ni el choque de horas. No asigna nada; confirma cada una en Asignaciones.</p>
+              {(suggestions.data?.suggestions.proposals.length ?? 0) === 0 && (suggestions.data?.suggestions.unmatched.length ?? 0) === 0
+                ? <p className="text-sm text-muted-foreground">No hay grupos pendientes de docente.</p> : (
+                <ul aria-label="Sugerencias" className="list-disc space-y-1 pl-5 text-sm">
+                  {suggestions.data?.suggestions.proposals.map((item, index) => <li key={`p${index}`}>Grupo {groupCode(item.groupId)} · {subjectCode(item.subjectId)}: sugerido {teacherCode(item.teacherId)} ({item.requiredMinutes} min por semana; le quedarían {item.remainingMinutesAfter}).</li>)}
+                  {suggestions.data?.suggestions.unmatched.map((item, index) => <li key={`u${index}`}>Grupo {groupCode(item.groupId)} · {subjectCode(item.subjectId)}: ningún docente tiene {item.requiredMinutes} min semanales libres.</li>)}
+                </ul>
+              )}
             </CardContent>
           </Card>
           <Card>

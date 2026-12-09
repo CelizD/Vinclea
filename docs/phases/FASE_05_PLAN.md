@@ -12,7 +12,7 @@ Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `
 | 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración); pantallas `/configuracion/grupos` y `/configuracion/curriculo` | **Hecha** (migración `20261209130000_academic_groups_curriculum`) |
 | 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21); pantalla `/configuracion/asignaciones` | **Hecha** (migración `20261209140000_teaching_assignments_joint_sessions`) |
 | 4 | Disponibilidad docente recurrente y excepciones (RF-03.02); pantalla `/configuracion/disponibilidad` | **Hecha** (migración `20261209150000_teacher_availability`) |
-| 5 | Bloques consecutivos, requisitos de sesión derivados e informe de preparación (RF-03.03, BR-04/05/06, BR-21); pantalla `/configuracion/preparacion` | **Hecha** (migración `20261209160000_session_requirements`). RF-03.05 (asignación automática) **no implementada**: es candidata pendiente de aprobación |
+| 5 | Bloques consecutivos, requisitos de sesión derivados e informe de preparación (RF-03.03, BR-04/05/06, BR-21); pantalla `/configuracion/preparacion` | **Hecha** (migración `20261209160000_session_requirements`). RF-03.05 pasa a la rebanada 6 |
 
 ## Rebanada 1
 
@@ -53,7 +53,10 @@ Decisiones **candidatas** (sin aprobar): la disponibilidad se declara por docent
 
 Decisiones **candidatas** (sin aprobar): bloques consecutivos por entrada de currículo de 1 a 3 (una sesión de N bloques exige N bloques seguidos sin interrupciones incompatibles; duración = bloques × minutos por bloque); un requisito de sesión semanal por grupo-materia, o uno por sesión conjunta (los ocupantes se suman y los grupos no se duplican, BR-04/BR-21); el informe de preparación **lista pendientes en lugar de ocultarlos**: `unassigned`, `teacher_without_availability`, `insufficient_availability` (minutos semanales disponibles menores que los requeridos) y `joint_curriculum_mismatch`; solo está «lista» si hay requisitos y ningún pendiente. Si los turnos de un campus pueden alojar una sesión de N bloques seguidos lo decidirán el validador y el solver, no esta capa.
 
-- RF-03.05 (asignación automática de docentes) sigue **sin implementar**: la especificación la marca candidata y no sustituye la asignación previa.
+- RF-03.05 (asignación automática de docentes): ver rebanada 6.
+
+## Rebanada 6 — Sugerencia de docentes (RF-03.05, CANDIDATA)
+Migración `20261209170000_teacher_assignment_suggestions`; `GET .../requirements/:periodId/suggestions`; sección en `/configuracion/preparacion`. Es **solo lectura**: no asigna, no guarda ni publica nada, y la asignación manual sigue siendo la única vía de escritura (la especificación indica que no sustituye la asignación previa). Candidatas sin aprobar: reparte por disponibilidad semanal declarada menos minutos ya requeridos (mayor holgura primero, desempate por id) y declara `unmatched` si nadie cabe. **No** considera competencia docente-materia (no existe ese dato en el modelo) ni choque de día/hora (validador/solver, F06).
 - Migración: `consecutive_blocks` en `curriculum_entries`, funciones `set_curriculum_blocks` y `read_session_requirements` (más el ayudante interno `session_requirement_rows`, sin permiso para la API); la lectura del currículo informa los bloques.
 - API: `POST …/curriculum/{entry}/blocks` y `GET …/campuses/{campus}/requirements/{period}`; las lecturas ahora responden 404 cuando el periodo no existe.
 - Pruebas: `session-requirements.sql`, HTTP real, unitarias, e2e (API simulada) de currículo y preparación, y e2e **real** (`tests/e2e-real/planning.real.spec.ts`) del flujo de periodos, materias y docentes contra la API y la base reales.
@@ -61,4 +64,4 @@ Decisiones **candidatas** (sin aprobar): bloques consecutivos por entrada de cur
 
 ## Estado de la fase
 
-Las cinco rebanadas están implementadas y probadas; la fase **sigue abierta**. Faltan, fuera de este plan: aprobación de todas las decisiones candidatas por el propietario, la asignación automática de docentes (RF-03.05, candidata), la edición de grupos entre periodos (copiar/avanzar un periodo), la paginación de lecturas y los permisos para roles distintos de `institution-admin`. Evidencias en `FASE_05_ACCEPTANCE.md`.
+Las cinco rebanadas están implementadas y probadas; la fase **sigue abierta**. Faltan, fuera de este plan: aprobación de todas las decisiones candidatas por el propietario, un modelo de competencias docente-materia (hoy la sugerencia RF-03.05 solo usa disponibilidad), la edición de grupos entre periodos (copiar/avanzar un periodo), la paginación de lecturas y los permisos para roles distintos de `institution-admin`. Evidencias en `FASE_05_ACCEPTANCE.md`.
