@@ -9,11 +9,11 @@ export class PlatformInputError extends Error {
   }
 }
 
-function fail(field: string): never {
+export function fail(field: string): never {
   throw new PlatformInputError(field);
 }
 
-function record(value: unknown, fields: readonly string[]): Record<string, unknown> {
+export function record(value: unknown, fields: readonly string[]): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) fail("body");
   const input = value as Record<string, unknown>;
   if (Object.keys(input).some((key) => !fields.includes(key))
@@ -26,7 +26,7 @@ function nonblank(value: unknown, field: string): string {
   return value;
 }
 
-function boundedText(value: unknown, field: string, max: number): string {
+export function boundedText(value: unknown, field: string, max: number): string {
   const text = nonblank(value, field);
   if (text.length > max || [...text].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) fail(field);
   return text;
@@ -80,7 +80,7 @@ export function parseStatusChange(value: unknown): { status: InstitutionStatus }
   return { status };
 }
 
-function isoDate(value: unknown, field: string): string {
+export function isoDate(value: unknown, field: string): string {
   const text = nonblank(value, field);
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text)) fail(field);
   const parsed = new Date(text + "T00:00:00Z");

@@ -547,4 +547,58 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   const actions = await fixtureAdmin.$queryRaw`SELECT action FROM public.institution_invitation_actions WHERE actor_id=${fixture(1)}::uuid ORDER BY action`;
   assert.deepEqual(actions,[{action:"reissue"},{action:"reissue"},{action:"revoke"}]);
   assert.equal((await readCampus(2,4,invitedCookie)).status,404);
+  // F04 institutional structure over HTTP: authorization is decided in PostgreSQL.
+  {
+    const structurePath = (suffix, tenant = 2) => `/api/v1/institutions/${fixture(tenant)}${suffix}`;
+    const send = (suffix, body, key, { session = elevatedCookie, origin = trustedOrigin, tenant = 2 } = {}) =>
+      fetch(base + structurePath(suffix, tenant), {
+        method: "POST", headers: { cookie: session, origin, "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(body),
+      });
+    assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
+    await fixtureAdmin.$executeRaw`
+      INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage')`;
+    try {
+      const campusPath = "/campuses/" + fixture(4);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A", extra: 1 }, "s-1")).status, 422);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "")).status, 422);
+      const building = await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1");
+      assert.equal(building.status, 201);
+      const created = await building.json();
+      assert.deepEqual(await (await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).json(), created);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Otro" }, "s-1")).status, 409);
+      assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Duplicado" }, "s-2")).status, 409);
+      assert.equal((await send(`${campusPath}/buildings/${created.id}/floors`, { level: 0, label: "Planta baja", accessible: true }, "s-3")).status, 201);
+      assert.equal((await send(`${campusPath}/buildings/${created.id}/floors`, { level: 0, label: "Otra", accessible: false }, "s-4")).status, 409);
+      // Campus 5 has no grant for this member; campus 6 belongs to another institution.
+      assert.equal((await send("/campuses/" + fixture(5) + "/buildings", { code: "B", name: "Sin concesión" }, "s-5")).status, 403);
+      assert.equal((await send("/campuses/" + fixture(6) + "/buildings", { code: "B", name: "Ajeno" }, "s-5")).status, 403);
+      assert.equal((await send(campusPath + "/buildings", { code: "B", name: "Otra institución" }, "s-5", { tenant: 3 })).status, 403);
+      // Catalog, units and calendar.
+      const level = await send("/academic/levels", { code: "PRIM", name: "Primaria", position: 1 }, "s-6");
+      assert.equal(level.status, 201);
+      const levelId = (await level.json()).id;
+      assert.equal((await send(`/academic/levels/${levelId}/grades`, { code: "1", name: "Primero", position: 1, programId: null }, "s-7")).status, 201);
+      assert.equal((await send(`/academic/levels/${levelId}/grades`, { code: "2", name: "Segundo", position: 2, programId: fixture(999) }, "s-8")).status, 404);
+      assert.equal((await send(campusPath + "/units", { code: "FAC", name: "Facultad", parentId: null }, "s-9")).status, 201);
+      const shift = await send(campusPath + "/shifts", { code: "AM", name: "Matutino" }, "s-10");
+      assert.equal(shift.status, 201);
+      const shiftId = (await shift.json()).id;
+      assert.equal((await send(`${campusPath}/shifts/${shiftId}/blocks`, { weekday: 1, start: "07:00", end: "07:50" }, "s-11")).status, 201);
+      assert.equal((await send(`${campusPath}/shifts/${shiftId}/blocks`, { weekday: 1, start: "07:30", end: "08:00" }, "s-12")).status, 409);
+      assert.equal((await send(`${campusPath}/shifts/${shiftId}/blocks`, { weekday: 1, start: "09:00", end: "08:00" }, "s-13")).status, 422);
+      assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-01-11", kind: "REPLACE", reason: "Junta", shiftId, blocks: [{ start: "09:00", end: "09:50" }] }, "s-14")).status, 201);
+      assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-01-11", kind: "NO_CLASSES", reason: "Otra", shiftId, blocks: [] }, "s-15")).status, 409);
+      assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-02-30", kind: "NO_CLASSES", reason: "Fecha imposible", shiftId: null, blocks: [] }, "s-16")).status, 422);
+      assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-01-12", kind: "NO_CLASSES", reason: "Festivo", shiftId: null, blocks: [] }, "s-17")).status, 201);
+      // Without MFA the session is not enough for an MFA-required account.
+      assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
+    } finally {
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage'))`;
+    }
+    assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
+  }
 });

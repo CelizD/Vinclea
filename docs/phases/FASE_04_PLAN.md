@@ -10,7 +10,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 | 2 | Operaciones de servidor para edificios y pisos (`create_campus_building`, `create_campus_floor`): sesión, membresía activa, permiso `structure:manage`, concesión de campus, MFA, idempotencia | **Hecha** (migración `20261209020000_campus_structure_operations`, prueba `campus-structure-operations.sql`, wrappers en `@vinclea/database`). Pendiente: crear campus, editar/desactivar, auditoría de denegaciones |
 | 3 | Operaciones de servidor para niveles, programas, grados y unidades académicas (`create_academic_level/program/grade/unit`) | **Hecha** (migración `20261209030000_academic_structure_operations`, prueba `academic-structure-operations.sql`, wrappers). Pendiente: editar/desactivar |
 | 4 | Operaciones de servidor para turnos, bloques semanales y excepciones fechadas (`create_campus_shift`, `create_schedule_block`, `create_calendar_exception`) | **Hecha** (migración `20261209040000_calendar_operations`, prueba `calendar-operations.sql`, wrappers). Pendiente: editar/eliminar, vigencias por periodo |
-| 5 | API HTTP + contrato OpenAPI F04 | Pendiente |
+| 5 | API HTTP de creación (`InstitutionStructureController`, 9 rutas) + contrato `docs/contracts/F04_STRUCTURE.openapi.yaml` | **Hecha** (parsers en `apps/api/src/structure/input.ts`, pruebas unitarias y HTTP). Pendiente: lecturas (GET), edición y desactivación |
 | 6 | Pantallas web de configuración institucional + e2e | Pendiente |
 | 7 | Criterios de aceptación F04 y trazabilidad | Pendiente |
 
@@ -53,6 +53,12 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Los bloques se validan como `HH:MM[:SS]` en la zona de la institución; inicio < fin; traslape (`overlap`) solo dentro del mismo turno y día; el bloqueo por turno evita carreras entre el chequeo y la inserción.
 - La excepción y sus bloques se crean en una sola operación; el resultado de una repetición no depende del orden de los bloques. Una excepción de todo el campus solo puede cerrar el día; una `REPLACE` exige turno y al menos un bloque (máximo 30).
 - La prueba BR-19 (`platform-catalogs.sql`) ahora incluye las tablas F04 y exime explícitamente solo a `vinclea_structure`, rol del lado de la institución cuyas funciones autorizan sesión, membresía, permiso y campus antes de operar.
+
+## Rebanada 5: notas
+
+- Cada ruta exige cookie de sesión válida, origen confiable, `Idempotency-Key` y cuerpo sin propiedades desconocidas; el alcance (membresía, permiso, campus, MFA) lo decide PostgreSQL. Mapeo: `forbidden`→403, `not_found`→404, `conflict`/`duplicate`/`overlap`→409, `invalid`→422.
+- La prueba HTTP real encontró un defecto que las pruebas SQL (con ROLLBACK) no detectaban: el trigger diferido de consistencia de excepciones se dispara al confirmar con el rol de quien llama. Ahora se ejecuta como `vinclea_structure` y restablece el ajuste de institución; está cubierto por `browser-session.test.mjs`.
+- Aún no hay rutas de lectura: las pantallas (rebanada 6) las necesitarán, junto con la lista de campus accesibles; se diseñan en esa rebanada.
 
 ## Riesgos y pendientes
 

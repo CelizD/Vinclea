@@ -17,6 +17,41 @@ BEGIN
   END LOOP;
 END $$;
 
+-- The deferred consistency trigger of the calendar tables fires at COMMIT, after the
+-- operation functions have returned, with the caller's role and without a tenant
+-- setting. Run it as the structure owner and scope it to the row's own tenant,
+-- restoring the previous setting afterwards.
+CREATE OR REPLACE FUNCTION public.check_calendar_exception_blocks() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+DECLARE
+  target uuid;
+  tenant uuid;
+  previous text := current_setting('vinclea.tenant_id', true);
+  exception_kind text;
+  block_count integer;
+BEGIN
+  IF TG_OP = 'DELETE' THEN target := OLD.exception_id; tenant := OLD.tenant_id;
+  ELSIF TG_TABLE_NAME = 'calendar_exceptions' THEN target := NEW.id; tenant := NEW.tenant_id;
+  ELSE target := NEW.exception_id; tenant := NEW.tenant_id; END IF;
+  PERFORM set_config('vinclea.tenant_id', tenant::text, true);
+  SELECT e.kind INTO exception_kind FROM public.calendar_exceptions e
+  WHERE e.tenant_id = tenant AND e.id = target;
+  IF exception_kind IS NOT NULL THEN
+    SELECT count(*) INTO block_count FROM public.calendar_exception_blocks b
+    WHERE b.tenant_id = tenant AND b.exception_id = target;
+    IF (exception_kind = 'NO_CLASSES' AND block_count > 0)
+       OR (exception_kind = 'REPLACE' AND block_count = 0) THEN
+      PERFORM set_config('vinclea.tenant_id', coalesce(previous, ''), true);
+      RAISE EXCEPTION 'calendar exception blocks do not match its kind' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  PERFORM set_config('vinclea.tenant_id', coalesce(previous, ''), true);
+  RETURN NULL;
+END $$;
+ALTER FUNCTION public.check_calendar_exception_blocks() OWNER TO vinclea_structure;
+REVOKE ALL ON FUNCTION public.check_calendar_exception_blocks() FROM PUBLIC, vinclea_runtime;
+
 CREATE FUNCTION public.structure_time_ok(value text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT value IS NOT NULL AND value ~ '^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$'
