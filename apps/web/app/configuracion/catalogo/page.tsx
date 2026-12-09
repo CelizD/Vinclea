@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { ActivationToggle } from "@/components/structure/activation-toggle";
 import { CreateForm, type Values } from "@/components/structure/create-form";
 import { StructureFailure } from "@/components/structure/notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,9 +8,9 @@ import { Label } from "@/components/ui/label";
 import { useResource, type ScopeInstitution } from "@/lib/structure-api";
 
 type Level = {
-  id: string; code: string; name: string; position: number;
+  id: string; code: string; name: string; position: number; active: boolean;
   programs: Array<{ id: string; code: string; name: string; active: boolean }>;
-  grades: Array<{ id: string; code: string; name: string; position: number; programId: string | null }>;
+  grades: Array<{ id: string; code: string; name: string; position: number; programId: string | null; active: boolean }>;
 };
 const integer = (text: unknown) => (typeof text === "string" && /^[0-9]+$/.test(text) ? Number(text) : null);
 
@@ -50,11 +51,24 @@ export default function AcademicCatalogPage() {
               {levels.length === 0 ? <p className="text-sm text-muted-foreground">Sin niveles.</p> : (
                 <ul className="space-y-3 text-sm">
                   {levels.map((level) => (
-                    <li key={level.id}><strong>{level.code}</strong> — {level.name}
-                      {level.programs.length > 0 && <p className="ml-4 text-muted-foreground">Programas: {level.programs.map((program) => `${program.code} (${program.name})`).join(", ")}</p>}
+                    <li key={level.id} className={level.active ? "" : "opacity-60"}><strong>{level.code}</strong> — {level.name}{level.active ? "" : " (inactivo)"}
+                      <ActivationToggle path={`institutions/${institutionId}/academic/levels/${level.id}/activation`} active={level.active} name={`nivel ${level.code}`} onDone={catalog.reload} />
+                      {level.programs.length > 0 && (
+                        <ul className="ml-4 list-disc">
+                          {level.programs.map((program) => (
+                            <li key={program.id} className={program.active ? "" : "opacity-60"}>Programa {program.code} — {program.name}{program.active ? "" : " (inactivo)"}
+                              <ActivationToggle path={`institutions/${institutionId}/academic/programs/${program.id}/activation`} active={program.active} name={`programa ${program.code}`} onDone={catalog.reload} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       {level.grades.length > 0 && (
                         <ul className="ml-4 list-disc">
-                          {level.grades.map((grade) => <li key={grade.id}>{grade.code} — {grade.name}{grade.programId ? ` · ${level.programs.find((program) => program.id === grade.programId)?.code ?? "programa"}` : ""}</li>)}
+                          {level.grades.map((grade) => (
+                            <li key={grade.id} className={grade.active ? "" : "opacity-60"}>Grado {grade.code} — {grade.name}{grade.programId ? ` · ${level.programs.find((program) => program.id === grade.programId)?.code ?? "programa"}` : ""}{grade.active ? "" : " (inactivo)"}
+                              <ActivationToggle path={`institutions/${institutionId}/academic/grades/${grade.id}/activation`} active={grade.active} name={`grado ${grade.code}`} onDone={catalog.reload} />
+                            </li>
+                          ))}
                         </ul>
                       )}
                     </li>
@@ -71,7 +85,7 @@ export default function AcademicCatalogPage() {
             <CreateForm title="Crear programa" path={(v: Values) => `${base}/${v.level}/programs`} onDone={catalog.reload}
               hint="Los programas son opcionales: una primaria puede no tener ninguno."
               fields={[
-                { name: "level", label: "Nivel", kind: "select", required: true, options: levels.map((level) => ({ value: level.id, label: `${level.code} — ${level.name}` })) },
+                { name: "level", label: "Nivel", kind: "select", required: true, options: levels.filter((level) => level.active).map((level) => ({ value: level.id, label: `${level.code} — ${level.name}` })) },
                 { name: "code", label: "Código", maxLength: 40 }, { name: "name", label: "Nombre", maxLength: 200 },
               ]}
               build={(v: Values) => (v.level === "" ? null : { code: v.code, name: v.name })} />
@@ -79,8 +93,8 @@ export default function AcademicCatalogPage() {
           <CreateForm title="Crear grado o semestre" path={(v: Values) => `${base}/${v.level}/grades`} onDone={catalog.reload}
             hint="El programa, si se elige, debe pertenecer al mismo nivel."
             fields={[
-              { name: "level", label: "Nivel", kind: "select", required: true, options: levels.map((level) => ({ value: level.id, label: `${level.code} — ${level.name}` })) },
-              { name: "programId", label: "Programa", kind: "select", options: levels.flatMap((level) => level.programs.map((program) => ({ value: program.id, label: `${level.code} · ${program.code} — ${program.name}` }))) },
+              { name: "level", label: "Nivel", kind: "select", required: true, options: levels.filter((level) => level.active).map((level) => ({ value: level.id, label: `${level.code} — ${level.name}` })) },
+              { name: "programId", label: "Programa", kind: "select", options: levels.flatMap((level) => level.programs.filter((program) => program.active).map((program) => ({ value: program.id, label: `${level.code} · ${program.code} — ${program.name}` }))) },
               { name: "code", label: "Código", maxLength: 40 }, { name: "name", label: "Nombre", maxLength: 200 },
               { name: "position", label: "Posición (0 a 1000)" },
             ]}

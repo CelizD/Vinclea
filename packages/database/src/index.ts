@@ -143,6 +143,14 @@ export async function createCampusFloor(client: PrismaClient, digest: string, te
   return rows[0]?.result;
 }
 
+export type ActivationKind = "building" | "floor" | "unit" | "shift" | "level" | "program" | "grade";
+
+// F04: deactivate / reactivate a structure element. campusId is null for academic-catalog kinds.
+export async function setStructureActive(client: PrismaClient, digest: string, tenantId: string, campusId: string | null, kind: ActivationKind, elementId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; element?: Prisma.JsonValue } }>>`SELECT public.set_structure_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${kind}, ${elementId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;

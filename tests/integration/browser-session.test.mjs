@@ -624,6 +624,44 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(catalog.status, 200);
       assert.deepEqual((await catalog.json()).levels.map((l) => l.code), ["PRIM"]);
       assert.equal((await get(`/institutions/${fixture(3)}/academic/catalog`)).status, 403);
+      // Deactivation: parents with active children conflict, leaves go first, replays are stable.
+      const buildingId = structure.buildings[0].id, floorId = structure.buildings[0].floors[0].id;
+      const toggle = (kind, element, active, key, opts) => send(`${campusPath}/${kind}/${element}/activation`, { active }, key, opts);
+      assert.equal((await toggle("buildings", buildingId, false, "a-1")).status, 409);
+      const off = await toggle("floors", floorId, false, "a-2");
+      assert.equal(off.status, 201);
+      assert.deepEqual(await off.json(), { kind: "floor", id: floorId, active: false });
+      assert.deepEqual(await (await toggle("floors", floorId, false, "a-2")).json(), { kind: "floor", id: floorId, active: false });
+      assert.equal((await toggle("floors", floorId, true, "a-2")).status, 409);
+      assert.equal((await toggle("buildings", buildingId, false, "a-3")).status, 201);
+      assert.equal((await toggle("floors", floorId, true, "a-4")).status, 409);
+      assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`).then((r) => r.json())).structure.buildings[0].active, false);
+      assert.equal((await toggle("buildings", buildingId, true, "a-5")).status, 201);
+      assert.equal((await toggle("floors", floorId, true, "a-6")).status, 201);
+      // Invalid kind, body, ids, origin, session and scope are refused before or by the database.
+      assert.equal((await toggle("campuses", buildingId, false, "a-7")).status, 422);
+      assert.equal((await toggle("levels", buildingId, false, "a-7")).status, 422);
+      assert.equal((await send(`${campusPath}/buildings/${buildingId}/activation`, { active: "no" }, "a-8")).status, 422);
+      assert.equal((await send(`${campusPath}/buildings/not-a-uuid/activation`, { active: false }, "a-8")).status, 422);
+      assert.equal((await toggle("buildings", buildingId, false, "a-9", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await toggle("buildings", buildingId, false, "a-9", { session: "" })).status, 401);
+      assert.equal((await toggle("buildings", buildingId, false, "a-9", { tenant: 3 })).status, 403);
+      assert.equal((await send(`/campuses/${fixture(5)}/buildings/${buildingId}/activation`, { active: false }, "a-10")).status, 403);
+      assert.equal((await toggle("buildings", fixture(999), false, "a-11")).status, 404);
+      // Academic catalog kinds go through the tenant-wide route.
+      const catalogLevelId = (await (await get(`/institutions/${fixture(2)}/academic/catalog`)).json()).levels[0].id;
+      const academic = (kind, element, active, key, opts) =>
+        send(`/academic/${kind}/${element}/activation`, { active }, key, opts);
+      const catalogLevel = (await (await get(`/institutions/${fixture(2)}/academic/catalog`)).json()).levels[0];
+      assert.equal((await academic("levels", catalogLevelId, false, "a-12")).status, 409);
+      assert.ok(catalogLevel.grades.length > 0);
+      const gradeId = catalogLevel.grades[0].id;
+      assert.equal((await academic("grades", gradeId, false, "a-12b")).status, 201);
+      assert.equal((await academic("grades", gradeId, true, "a-13")).status, 201);
+      assert.equal((await academic("buildings", catalogLevelId, false, "a-14")).status, 422);
+      assert.equal((await academic("levels", catalogLevelId, false, "a-15", { tenant: 3 })).status, 403);
+      assert.equal((await academic("levels", fixture(999), false, "a-16")).status, 404);
+      assert.equal((await academic("levels", catalogLevelId, false, "a-17", { session: ordinaryCookie })).status, 401);
       // Campus creation: refused without a commercial right, limited by the plan, granted to the creator.
       assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).status, 402);
       await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${fixture(900)}::uuid, 'campus-http', 'Campus HTTP', 1)`;
