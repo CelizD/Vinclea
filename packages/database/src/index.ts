@@ -496,3 +496,55 @@ export async function finishSchedulingJob(client: PrismaClient, tenantId: string
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome } }>>`SELECT public.finish_scheduling_job(${tenantId}::uuid, ${jobId}::uuid, ${input.solverStatus}, ${input.completeness}, ${result}::jsonb, ${validation}::jsonb, ${input.failure}) AS result`;
   return rows[0]?.result;
 }
+
+// F08: schedule versions, manual editing, publication and consultation. The verdict comes from the independent validator (via the API).
+export async function createScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, jobId: string, name: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.create_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${jobId}::uuid, ${name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function forkScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string, name: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.fork_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid, ${name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function editScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string, expectedRevision: number, edits: Prisma.JsonValue, verdict: Prisma.JsonValue, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.edit_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid, ${expectedRevision}::integer, ${JSON.stringify(edits)}::jsonb, ${JSON.stringify(verdict)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function discardScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string, expectedRevision: number, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.discard_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid, ${expectedRevision}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function publishScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string, expectedRevision: number, verdict: Prisma.JsonValue, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.publish_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid, ${expectedRevision}::integer, ${JSON.stringify(verdict)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readScheduleVersions(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'versions'> }>>`SELECT public.read_schedule_versions(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readScheduleVersion(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'version'> }>>`SELECT public.read_schedule_version(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readScheduleVersionForValidation(client: PrismaClient, digest: string, tenantId: string, campusId: string, versionId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'work'> }>>`SELECT public.read_schedule_version_for_validation(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${versionId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function compareScheduleVersions(client: PrismaClient, digest: string, tenantId: string, campusId: string, baseId: string, otherId: string) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'comparison'> }>>`SELECT public.compare_schedule_versions(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${baseId}::uuid, ${otherId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readPublishedSchedule(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string, filters: { groupId: string | null; teacherId: string | null; spaceId: string | null; shiftId: string | null; programId: string | null }) {
+  const rows = await client.$queryRaw<Array<{ result: SchedulingResult<'published'> }>>`SELECT public.read_published_schedule(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid, ${filters.groupId}::uuid, ${filters.teacherId}::uuid, ${filters.spaceId}::uuid, ${filters.shiftId}::uuid, ${filters.programId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+

@@ -11,6 +11,7 @@ type Json = Parameters<typeof finishSchedulingJob>[3]["result"];
 const SOLVER_STATUS = new Set(["optimal", "feasible", "infeasible", "unknown"]);
 const COMPLETENESS = new Set(["complete", "partial", "none"]);
 
+export interface Verdict { valid: boolean; complete: boolean; placed: number; expected: number; violations: unknown[]; warnings: unknown[] }
 export interface SchedulerConfig { url: string; token: string }
 
 export function createSchedulingRunner(client: PrismaClient, config: SchedulerConfig | null, request: typeof fetch = fetch) {
@@ -43,7 +44,23 @@ export function createSchedulingRunner(client: PrismaClient, config: SchedulerCo
     }
   }
 
+  /** The independent validator, used for manual edits and publication (BR-12, BR-13). Any failure to obtain a verdict is an error: nothing is saved without one. */
+  async function validate(snapshot: unknown, placements: unknown[], requireComplete: boolean): Promise<Verdict> {
+    if (!config) throw new Error("scheduler_not_configured");
+    const response = await request(new URL("/v1/validate", config.url), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${config.token}` },
+      body: JSON.stringify({ snapshot, placements, requireComplete }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) throw new Error(`scheduler_http_${response.status}`);
+    const body = await response.json() as Partial<Verdict>;
+    if (typeof body.valid !== "boolean" || typeof body.complete !== "boolean" || !Array.isArray(body.violations)) throw new Error("scheduler_malformed_response");
+    return { valid: body.valid, complete: body.complete, placed: Number(body.placed ?? 0), expected: Number(body.expected ?? 0), violations: body.violations, warnings: Array.isArray(body.warnings) ? body.warnings : [] };
+  }
+
   return {
+    validate,
     /** Fire and forget; failures are recorded on the job. A replayed create is harmless because claim only takes `queued` jobs. */
     start(tenantId: string, jobId: string) {
       const task = run(tenantId, jobId).catch(() => undefined).finally(() => inflight.delete(task));

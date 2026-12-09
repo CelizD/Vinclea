@@ -14,6 +14,7 @@ const sections = [
   { href: "/configuracion/espacios", label: "Espacios" },
   { href: "/configuracion/uso-espacios", label: "Uso de espacios" },
   { href: "/configuracion/horarios", label: "Generación de horarios" },
+  { href: "/configuracion/versiones", label: "Versiones y publicación" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

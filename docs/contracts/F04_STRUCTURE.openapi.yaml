@@ -897,6 +897,96 @@ paths:
         "200": { description: "OK" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/versions:
+    get:
+      operationId: listScheduleVersions
+      summary: "CANDIDATE (F08). Versions of a campus and period with status, revision and stale. Needs scheduling:manage."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}:
+    get:
+      operationId: readScheduleVersion
+      summary: "CANDIDATE (F08). Version with assignments, blocks, spaces and change log. Needs scheduling:manage."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/validation:
+    get:
+      operationId: validateScheduleVersion
+      summary: "CANDIDATE (F08). Independent validator verdict for the version as stored. 503 when the scheduler service is unavailable."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/comparison/{otherId}:
+    get:
+      operationId: compareScheduleVersions
+      summary: "CANDIDATE (F08, RF-06.05 comparison only). Added, removed, changed and unchanged assignments."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/jobs/{jobId}/versions:
+    post:
+      operationId: createScheduleVersion
+      summary: "CANDIDATE (F08). Body { name }. Only from a completed, validated, non-stale job; 409 beyond 20 drafts. Idempotency-Key required."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/forks:
+    post:
+      operationId: forkScheduleVersion
+      summary: "CANDIDATE (F08, BR-14). Body { name }. New draft copied from any non-discarded version."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/discard:
+    post:
+      operationId: discardScheduleVersion
+      summary: "CANDIDATE (F08). Body { expectedRevision }. Drafts only; 409 on stale revision."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/edits:
+    post:
+      operationId: editScheduleVersion
+      summary: "CANDIDATE (F08, BR-12). Body { expectedRevision, edits 1..200 of place|move|remove|lock }. Validated by the same validator as the engine; 422 { valid, violations } when rejected; 409 on stale revision, overlap or locked assignment."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/versions/{versionId}/publication:
+    post:
+      operationId: publishScheduleVersion
+      summary: "CANDIDATE (F08, BR-13, BR-22). Body { expectedRevision }. Needs scheduling:publish. Never partial: 422 { valid, complete, placed, expected, violations } unless every required session is placed and valid; replaces the previous published version atomically."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/published:
+    get:
+      operationId: readPublishedSchedule
+      summary: "CANDIDATE (F08, RF-07.01/07.02). Published version only, never drafts. Needs schedule:view. Query filters groupId, teacherId, spaceId, shiftId, programId (UUID)."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

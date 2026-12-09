@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
   parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
-  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty,
+  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -214,5 +214,29 @@ describe("F04 structure input", () => {
       expect(() => parseSchedulingJob(bad)).toThrow(PlatformInputError);
     expect(parseEmpty({})).toEqual({});
     for (const bad of [{ a: 1 }, null, [], "x"]) expect(() => parseEmpty(bad)).toThrow(PlatformInputError);
+  });
+
+  it("F08 parses version names, revisions, edits and optional filters strictly", () => {
+    expect(parseVersionName({ name: "  Propuesta 1 " })).toEqual({ name: "Propuesta 1" });
+    for (const bad of [{}, { name: " " }, { name: "x".repeat(201) }, { name: "a", extra: 1 }, null]) expect(() => parseVersionName(bad)).toThrow(PlatformInputError);
+    expect(parseRevision({ expectedRevision: 3 })).toEqual({ expectedRevision: 3 });
+    for (const bad of [{}, { expectedRevision: 0 }, { expectedRevision: 1.5 }, { expectedRevision: "1" }, { expectedRevision: 1, x: 1 }]) expect(() => parseRevision(bad)).toThrow(PlatformInputError);
+    const edits = [
+      { op: "place", requirementId: "g:s", occurrence: 0, blockIds: ["b1", "b2"], spaceId: id },
+      { op: "move", requirementId: "g:s", occurrence: 1, blockIds: ["b3"], spaceId: id },
+      { op: "remove", requirementId: "g:s", occurrence: 2 },
+      { op: "lock", requirementId: "g:s", occurrence: 3, locked: true },
+    ];
+    expect(parseScheduleEdits({ expectedRevision: 2, edits }).edits).toEqual(edits);
+    const bad: unknown[] = [
+      { expectedRevision: 2, edits: [] }, { expectedRevision: 2, edits: Array.from({ length: 201 }, () => edits[2]) }, { expectedRevision: 2 }, { edits },
+      { expectedRevision: 2, edits: [{ op: "explode" }] }, { expectedRevision: 2, edits: [{ ...edits[0], blockIds: [] }] }, { expectedRevision: 2, edits: [{ ...edits[0], blockIds: Array(7).fill("b") }] },
+      { expectedRevision: 2, edits: [{ ...edits[0], spaceId: "x" }] }, { expectedRevision: 2, edits: [{ ...edits[2], extra: 1 }] }, { expectedRevision: 2, edits: [{ ...edits[3], locked: "yes" }] },
+      { expectedRevision: 2, edits: [{ ...edits[2], occurrence: -1 }] }, { expectedRevision: 2, edits: ["x"] }, { expectedRevision: 2, edits: [null] }, { expectedRevision: 2, edits, x: 1 },
+    ];
+    for (const item of bad) expect(() => parseScheduleEdits(item)).toThrow(PlatformInputError);
+    expect(parsePublishedFilters({})).toEqual({});
+    expect(parsePublishedFilters({ groupId: id, shiftId: id })).toEqual({ groupId: id, shiftId: id });
+    for (const item of [{ groupId: "x" }, { teacherId: 5 }, { programId: "" }]) expect(() => parsePublishedFilters(item)).toThrow(PlatformInputError);
   });
 });
