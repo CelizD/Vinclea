@@ -867,6 +867,14 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await get(`/institutions/${fixture(2)}${planPath}/campuses/${fixture(5)}/requirements/${periodB.id}`)).status, 403);
       assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/${fixture(999)}`)).status, 404);
       assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/x`)).status, 422);
+      // F05 slice 6 (RF-03.05 candidate): read-only teacher suggestions.
+      const suggestionsPath = `${requirementsPath}/suggestions`;
+      const suggested = await (await get(suggestionsPath)).json();
+      assert.ok(Array.isArray(suggested.suggestions.proposals) && Array.isArray(suggested.suggestions.unmatched));
+      assert.equal((await get(suggestionsPath, "")).status, 401);
+      assert.equal((await get(`/institutions/${fixture(2)}${planPath}/campuses/${fixture(5)}/requirements/${periodB.id}/suggestions`)).status, 403);
+      assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/${fixture(999)}/suggestions`)).status, 404);
+      assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/x/suggestions`)).status, 422);
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);

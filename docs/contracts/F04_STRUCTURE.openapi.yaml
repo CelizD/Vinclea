@@ -661,6 +661,18 @@ paths:
         "200": { description: "{ readiness: { ready, requirements: [{ kind, jointSessionId, subjectId, teacherId, groupIds, occupants, sessionsPerWeek, minutesPerBlock, consecutiveBlocks, minutesPerSession, weeklyMinutes }], issues: [{ type, ... }] } }" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/requirements/{periodId}/suggestions:
+    get:
+      operationId: suggestTeachingAssignments
+      summary: CANDIDATE (RF-03.05, pending approval). Read-only suggested teacher for each group-subject without an active assignment. It assigns nothing.
+      description: >
+        Considers only declared weekly availability minus minutes already required (no subject competence, no day/hour overlap).
+        `suggestions.proposals` lists group, subject, teacher, required minutes and remaining minutes; `suggestions.unmatched` lists pairs with no teacher able to take them.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: periodId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { description: "{ suggestions: { proposals: [...], unmatched: [...] } }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

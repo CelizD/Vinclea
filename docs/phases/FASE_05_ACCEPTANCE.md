@@ -1,5 +1,5 @@
 # FASE 05 — Evidencias de aceptación (borrador)
-Estado: **fase abierta**. Reúne la evidencia disponible; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario. Issue #6. RF-02.01 a RF-02.04, RF-03.01 a RF-03.04 (RF-03.05 no implementada), BR-02, BR-03, BR-04, BR-05, BR-06, BR-21. Plan: `FASE_05_PLAN.md`.
+Estado: **fase abierta**. Reúne la evidencia disponible; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario. Issue #6. RF-02.01 a RF-02.04, RF-03.01 a RF-03.05 (RF-03.05 como sugerencia candidata), BR-02, BR-03, BR-04, BR-05, BR-06, BR-21. Plan: `FASE_05_PLAN.md`.
 «Implementado» significa código y pruebas automáticas en el repositorio, no aprobación del propietario. La evidencia se ejecutó localmente; el CI remoto es la referencia.
 
 ## Criterios (docs) y evidencia
@@ -13,7 +13,7 @@ Estado: **fase abierta**. Reúne la evidencia disponible; el cierre y la aprobac
 | Disponibilidad recurrente y excepciones; sesión fuera de disponibilidad inválida (RF-03.02) | `teacher-availability.sql` y `teacher_is_available`; un docente sin disponibilidad declarada no está disponible |
 | Bloques consecutivos (RF-03.03) | `consecutive_blocks` 1–3 y requisitos de sesión (`session-requirements.sql`); la colocación sin huecos la valida el solver |
 | Tronco común y sesión compartida con capacidad conjunta (RF-03.04, BR-21) | sesiones conjuntas explícitas con claves compuestas, capacidad conjunta informada (`teaching-assignments.sql`, incluida una inserción directa rechazada); el currículo común no vincula grupos |
-| Asignación automática (RF-03.05) | **No implementada** (candidata pendiente de aprobación) |
+| Asignación automática (RF-03.05) | Implementada como **sugerencia de solo lectura**, candidata pendiente de aprobación (rebanada 6); sin competencias ni choques de horario |
 | Intervalos semiabiertos, adyacencia permitida, solapamiento prohibido (BR-05) | ventanas de disponibilidad con restricción de exclusión (adyacentes permitidas) en `teacher-availability.sql` |
 
 ## Pruebas ejecutadas localmente
