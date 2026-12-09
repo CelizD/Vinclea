@@ -20,7 +20,7 @@ paths:
       description: >
         Requires campus:manage (institution-wide, no campus grant). The plan's `campuses` right must be
         granted (candidate policy: trial or active subscription whose plan includes it); a null limit means
-        no cap. The creator receives a campus grant for the new campus; other members do not.
+        no cap. Grace: an institution with no campus may create its first one without the right. The creator receives a campus grant for the new campus; other members do not.
       parameters:
         - { $ref: "#/components/parameters/TenantId" }
         - { $ref: "#/components/parameters/IdempotencyKey" }
@@ -32,7 +32,7 @@ paths:
       responses:
         "201": { description: "Created: { id, code, name }." }
         "401": { $ref: "#/components/responses/Unauthenticated" }
-        "402": { description: The institution has no commercial right to create campuses (no trial/active subscription, or the plan lacks `campuses`). }
+        "402": { description: The institution already has a campus and has no commercial right to create more (no trial/active subscription, or the plan lacks `campuses`). }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }

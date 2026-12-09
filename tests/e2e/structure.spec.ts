@@ -173,7 +173,7 @@ test("an administrator without campuses can create the first one and sees plan r
   await form.getByLabel("Código").fill("SIN-PLAN");
   await form.getByLabel("Nombre").fill("Sin plan");
   await form.getByRole("button", { name: "Crear" }).click();
-  await expect(failureBox(page)).toContainText("El plan de la institución no incluye crear campus");
+  await expect(failureBox(page)).toContainText("El plan de la institución no incluye más campus");
   await form.getByLabel("Código").fill("MAIN");
   await form.getByLabel("Nombre").fill("Campus Principal");
   await form.getByRole("button", { name: "Crear" }).click();

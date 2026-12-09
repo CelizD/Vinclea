@@ -27,7 +27,7 @@ export function structureFailureMessage(status: number): string {
   switch (status) {
     case 401: return "Tu sesión no está activa.";
     case 403: return "No tienes permiso para configurar este campus o catálogo, o tu sesión no cumple el nivel de verificación requerido.";
-    case 402: return "El plan de la institución no incluye crear campus o no está vigente. La activación de la suscripción se gestiona en plataforma.";
+    case 402: return "El plan de la institución no incluye más campus o no está vigente (el primer campus no requiere suscripción). La activación de la suscripción se gestiona en plataforma.";
     case 404: return "No se encontró el elemento relacionado (por ejemplo, el edificio, turno o nivel indicado).";
     case 409: return "El cambio choca con lo existente: código o fecha repetidos, horarios que se traslapan una clave usada con otros datos o el límite de campus del plan.";
     case 422: return "Los datos no son válidos. Revísalos e inténtalo de nuevo.";
