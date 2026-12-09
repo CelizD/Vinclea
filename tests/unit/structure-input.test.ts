@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
   parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
+  parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -156,5 +157,51 @@ describe("F04 structure input", () => {
   it("parses consecutive blocks between 1 and 3", () => {
     for (const blocks of [1, 2, 3]) expect(parseCurriculumBlocks({ blocks })).toEqual({ blocks });
     for (const bad of [{ blocks: 0 }, { blocks: 4 }, { blocks: 1.5 }, { blocks: "2" }, { blocks: 2, x: 1 }, {}, null, []]) expect(() => parseCurriculumBlocks(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses spaces with positive capacity, a known kind and a boolean accessibility indicator", () => {
+    const space = { floorId: id, code: " LAB1 ", name: " Laboratorio ", kind: "LABORATORY", capacity: 30, accessible: true };
+    expect(parseSpace(space)).toEqual({ floorId: id, code: "LAB1", name: "Laboratorio", kind: "LABORATORY", capacity: 30, accessible: true });
+    for (const bad of [{ ...space, capacity: 0 }, { ...space, capacity: 10001 }, { ...space, capacity: 1.5 }, { ...space, kind: "GYM" }, { ...space, accessible: "yes" },
+      { ...space, floorId: "x" }, { ...space, extra: 1 }, { ...space, code: " " }, { ...space, name: undefined }, null, []])
+      expect(() => parseSpace(bad)).toThrow(PlatformInputError);
+    expect(parseSpaceEdit({ name: "Aula", kind: "CLASSROOM", capacity: 40, accessible: false })).toEqual({ name: "Aula", kind: "CLASSROOM", capacity: 40, accessible: false });
+    expect(() => parseSpaceEdit({ name: "Aula", kind: "CLASSROOM", capacity: 40 })).toThrow(PlatformInputError);
+    expect(() => parseSpaceEdit({ name: "Aula", kind: "CLASSROOM", capacity: 40, accessible: false, code: "X" })).toThrow(PlatformInputError);
+  });
+
+  it("parses equipment quantities, space windows and group needs", () => {
+    expect(parseEquipmentQuantity({ quantity: 0 })).toEqual({ quantity: 0 });
+    for (const bad of [{ quantity: -1 }, { quantity: 10001 }, { quantity: "3" }, {}, { quantity: 1, x: 1 }]) expect(() => parseEquipmentQuantity(bad)).toThrow(PlatformInputError);
+    expect(parseSpaceWindow({ weekday: 3, start: "08:00", end: "09:30" })).toEqual({ weekday: 3, start: "08:00", end: "09:30" });
+    for (const bad of [{ weekday: 8, start: "08:00", end: "09:00" }, { weekday: 1, start: "09:00", end: "09:00" }, { weekday: 1, start: "10:00", end: "09:00" }, { weekday: 1, start: "8:00", end: "09:00" }])
+      expect(() => parseSpaceWindow(bad)).toThrow(PlatformInputError);
+    expect(parseGroupNeed({ requiresAccessible: true })).toEqual({ requiresAccessible: true });
+    for (const bad of [{ requiresAccessible: "true" }, {}, { requiresAccessible: true, diagnosis: "x" }]) expect(() => parseGroupNeed(bad)).toThrow(PlatformInputError);
+    expect(parseLock({ locked: false })).toEqual({ locked: false });
+    expect(() => parseLock({ locked: 1 })).toThrow(PlatformInputError);
+    expect(parseSpaceAssignment({ groupId: id, subjectId: id, spaceId: id })).toEqual({ groupId: id, subjectId: id, spaceId: id });
+    expect(() => parseSpaceAssignment({ groupId: id, subjectId: id })).toThrow(PlatformInputError);
+  });
+
+  it("parses reservations: ISO instants with end after start, blocks never carry seats", () => {
+    const base = { start: "2027-03-01T08:00:00Z", end: "2027-03-01T10:00:00-05:00", label: " Informática ", kind: "RESERVATION", seats: null };
+    expect(parseReservation(base)).toEqual({ start: "2027-03-01T08:00:00.000Z", end: "2027-03-01T15:00:00.000Z", label: "Informática", kind: "RESERVATION", seats: null });
+    expect(parseReservation({ ...base, seats: 10 }).seats).toBe(10);
+    expect(parseReservation({ start: base.start, end: "2027-03-01T09:00:00Z", label: "Mantenimiento", kind: "BLOCK", seats: null }).seats).toBeNull();
+    for (const bad of [{ ...base, end: "2027-03-01T08:00:00Z" }, { ...base, end: "2027-03-01T07:00:00Z" }, { ...base, start: "2027-03-01" }, { ...base, start: "mañana" },
+      { ...base, end: "2027-13-01T10:00:00Z" }, { ...base, kind: "BLOCK", seats: 3 }, { ...base, seats: 0 }, { ...base, kind: "OTHER" }, { ...base, label: " " }, { ...base, extra: 1 }])
+      expect(() => parseReservation(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses usage rules: known kind, optional preferred floor and unique equipment", () => {
+    const equipment = [{ equipmentId: id, quantity: 25 }];
+    expect(parseSpaceRule({ kind: "LABORATORY", preferredFloor: 1, equipment })).toEqual({ kind: "LABORATORY", preferredFloor: 1, equipment });
+    expect(parseSpaceRule({ kind: "CLASSROOM", preferredFloor: null, equipment: [] })).toEqual({ kind: "CLASSROOM", preferredFloor: null, equipment: [] });
+    for (const bad of [{ kind: "GYM", preferredFloor: null, equipment: [] }, { kind: "CLASSROOM", preferredFloor: null }, { kind: "CLASSROOM", equipment: [] }, { kind: "CLASSROOM", preferredFloor: null, equipment: [{ equipmentId: id, quantity: 0 }] },
+      { kind: "CLASSROOM", preferredFloor: null, equipment: [...equipment, ...equipment] }, { kind: "CLASSROOM", preferredFloor: null, equipment: [{ equipmentId: "x", quantity: 1 }] }, { kind: "CLASSROOM", preferredFloor: 300, equipment: [] },
+      { kind: "CLASSROOM", preferredFloor: null, equipment: Array.from({ length: 21 }, (_, index) => ({ equipmentId: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`, quantity: 1 })) },
+      { kind: "CLASSROOM", preferredFloor: null, equipment: [{ equipmentId: id, quantity: 1, x: 1 }] }])
+      expect(() => parseSpaceRule(bad)).toThrow(PlatformInputError);
   });
 });

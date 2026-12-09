@@ -210,3 +210,86 @@ export function parseCurriculumBlocks(body: unknown) {
   const input = record(body, ["blocks"]);
   return { blocks: boundedInteger(input.blocks, "blocks", 1, 3) };
 }
+
+// F06: spaces, equipment, availability, reservations, usage rules and manual assignment.
+const SPACE_KINDS = ["CLASSROOM", "LABORATORY", "SPECIAL"] as const;
+type SpaceKind = (typeof SPACE_KINDS)[number];
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
+
+function spaceKind(value: unknown): SpaceKind {
+  return SPACE_KINDS.find((kind) => kind === value) ?? fail("kind");
+}
+
+function flag(value: unknown, field: string): boolean {
+  if (typeof value !== "boolean") fail(field);
+  return value;
+}
+
+function instant(value: unknown, field: string): string {
+  if (typeof value !== "string" || !INSTANT.test(value) || Number.isNaN(Date.parse(value))) fail(field);
+  return new Date(value).toISOString();
+}
+
+export function parseSpace(body: unknown) {
+  const input = record(body, ["floorId", "code", "name", "kind", "capacity", "accessible"]);
+  return {
+    floorId: parseInstitutionId(input.floorId), code: code(input.code), name: name(input.name), kind: spaceKind(input.kind),
+    capacity: boundedInteger(input.capacity, "capacity", 1, 10000), accessible: flag(input.accessible, "accessible"),
+  };
+}
+
+export function parseSpaceEdit(body: unknown) {
+  const input = record(body, ["name", "kind", "capacity", "accessible"]);
+  return { name: name(input.name), kind: spaceKind(input.kind), capacity: boundedInteger(input.capacity, "capacity", 1, 10000), accessible: flag(input.accessible, "accessible") };
+}
+
+export function parseEquipmentQuantity(body: unknown) {
+  const input = record(body, ["quantity"]);
+  return { quantity: boundedInteger(input.quantity, "quantity", 0, 10000) };
+}
+
+export function parseSpaceWindow(body: unknown) {
+  const input = record(body, ["weekday", "start", "end"]);
+  const start = time(input.start, "start"), end = time(input.end, "end");
+  if (start >= end) fail("end");
+  return { weekday: boundedInteger(input.weekday, "weekday", 1, 7), start, end };
+}
+
+/** A BLOCK never carries seats; seats (partial reservation) are 1..10000 and only for RESERVATION. The database re-checks everything. */
+export function parseReservation(body: unknown) {
+  const input = record(body, ["start", "end", "label", "kind", "seats"]);
+  const start = instant(input.start, "start"), end = instant(input.end, "end");
+  if (start >= end) fail("end");
+  const kind: "RESERVATION" | "BLOCK" = input.kind === "BLOCK" ? "BLOCK" : input.kind === "RESERVATION" ? "RESERVATION" : fail("kind");
+  const seats = input.seats === null || input.seats === undefined ? null : boundedInteger(input.seats, "seats", 1, 10000);
+  if (kind === "BLOCK" && seats !== null) fail("seats");
+  return { start, end, label: boundedText(input.label, "label", 200).trim(), kind, seats };
+}
+
+/** The usage rule fixes the space kind and the required equipment; the preferred floor is only a preference (BR-10). */
+export function parseSpaceRule(body: unknown) {
+  const input = record(body, ["kind", "preferredFloor", "equipment"]);
+  if (!Array.isArray(input.equipment) || input.equipment.length > 20) fail("equipment");
+  const equipment = input.equipment.map((entry) => {
+    const item = record(entry, ["equipmentId", "quantity"]);
+    return { equipmentId: parseInstitutionId(item.equipmentId), quantity: boundedInteger(item.quantity, "quantity", 1, 10000) };
+  });
+  if (new Set(equipment.map((item) => item.equipmentId)).size !== equipment.length) fail("equipment");
+  const preferredFloor = input.preferredFloor === null || input.preferredFloor === undefined ? null : boundedInteger(input.preferredFloor, "preferredFloor", -10, 200);
+  return { kind: spaceKind(input.kind), preferredFloor, equipment };
+}
+
+export function parseGroupNeed(body: unknown) {
+  const input = record(body, ["requiresAccessible"]);
+  return { requiresAccessible: flag(input.requiresAccessible, "requiresAccessible") };
+}
+
+export function parseSpaceAssignment(body: unknown) {
+  const input = record(body, ["groupId", "subjectId", "spaceId"]);
+  return { groupId: parseInstitutionId(input.groupId), subjectId: parseInstitutionId(input.subjectId), spaceId: parseInstitutionId(input.spaceId) };
+}
+
+export function parseLock(body: unknown) {
+  const input = record(body, ["locked"]);
+  return { locked: flag(input.locked, "locked") };
+}

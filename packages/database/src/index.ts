@@ -295,6 +295,97 @@ export async function suggestTeachingAssignments(client: PrismaClient, digest: s
   return rows[0]?.result;
 }
 
+// F06: spaces, equipment, reservations, usage rules and manual assignment.
+export async function createSpace(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { floorId: string; code: string; name: string; kind: string; capacity: number; accessible: boolean }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; space?: Prisma.JsonValue } }>>`SELECT public.create_space(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.floorId}::uuid, ${input.code}, ${input.name}, ${input.kind}, ${input.capacity}::integer, ${input.accessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function updateSpace(client: PrismaClient, digest: string, tenantId: string, campusId: string, spaceId: string, input: { name: string; kind: string; capacity: number; accessible: boolean }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; space?: Prisma.JsonValue } }>>`SELECT public.update_space(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${spaceId}::uuid, ${input.name}, ${input.kind}, ${input.capacity}::integer, ${input.accessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, spaceId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; space?: Prisma.JsonValue } }>>`SELECT public.set_space_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${spaceId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createEquipmentType(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; equipment?: Prisma.JsonValue } }>>`SELECT public.create_equipment_type(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setEquipmentActive(client: PrismaClient, digest: string, tenantId: string, equipmentId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; equipment?: Prisma.JsonValue } }>>`SELECT public.set_equipment_active(${digest}, ${tenantId}::uuid, ${equipmentId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceEquipment(client: PrismaClient, digest: string, tenantId: string, campusId: string, spaceId: string, equipmentId: string, quantity: number, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; equipment?: Prisma.JsonValue } }>>`SELECT public.set_space_equipment(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${spaceId}::uuid, ${equipmentId}::uuid, ${quantity}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function addSpaceWindow(client: PrismaClient, digest: string, tenantId: string, campusId: string, spaceId: string, input: { weekday: number; start: string; end: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; window?: Prisma.JsonValue } }>>`SELECT public.add_space_window(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${spaceId}::uuid, ${input.weekday}::integer, ${input.start}, ${input.end}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceWindowActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, windowId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; window?: Prisma.JsonValue } }>>`SELECT public.set_space_window_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${windowId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createSpaceReservation(client: PrismaClient, digest: string, tenantId: string, campusId: string, spaceId: string, input: { start: string; end: string; label: string; kind: string; seats: number | null }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; reservation?: Prisma.JsonValue } }>>`SELECT public.create_space_reservation(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${spaceId}::uuid, ${input.start}::timestamptz, ${input.end}::timestamptz, ${input.label}, ${input.kind}, ${input.seats}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function cancelSpaceReservation(client: PrismaClient, digest: string, tenantId: string, campusId: string, reservationId: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; reservation?: Prisma.JsonValue } }>>`SELECT public.cancel_space_reservation(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${reservationId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setCurriculumSpaceRule(client: PrismaClient, digest: string, tenantId: string, entryId: string, input: { kind: string; preferredFloor: number | null; equipment: Array<{ equipmentId: string; quantity: number }> }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; rule?: Prisma.JsonValue } }>>`SELECT public.set_curriculum_space_rule(${digest}, ${tenantId}::uuid, ${entryId}::uuid, ${input.kind}, ${input.preferredFloor}::integer, ${JSON.stringify(input.equipment)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setGroupSpaceNeed(client: PrismaClient, digest: string, tenantId: string, campusId: string, groupId: string, requiresAccessible: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; need?: Prisma.JsonValue } }>>`SELECT public.set_group_space_need(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${groupId}::uuid, ${requiresAccessible}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceAssignment(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { groupId: string; subjectId: string; spaceId: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; assignment?: Prisma.JsonValue } }>>`SELECT public.set_space_assignment(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.groupId}::uuid, ${input.subjectId}::uuid, ${input.spaceId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceAssignmentLock(client: PrismaClient, digest: string, tenantId: string, campusId: string, assignmentId: string, locked: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; assignment?: Prisma.JsonValue } }>>`SELECT public.set_space_assignment_lock(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${assignmentId}::uuid, ${locked}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setSpaceAssignmentActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, assignmentId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; assignment?: Prisma.JsonValue } }>>`SELECT public.set_space_assignment_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${assignmentId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSpaces(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; spaces?: Prisma.JsonValue } }>>`SELECT public.read_spaces(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSpaceRules(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; rules?: Prisma.JsonValue } }>>`SELECT public.read_space_rules(${digest}, ${tenantId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSpacePlan(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; plan?: Prisma.JsonValue } }>>`SELECT public.read_space_plan(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;

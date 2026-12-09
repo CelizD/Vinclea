@@ -6,7 +6,7 @@ import type { ApiResult } from "@/lib/platform-api";
  * Same-origin calls to the institutional structure API. The server decides scope (session,
  * membership, permission, campus grant, MFA); the browser only sends the cookie and an idempotency key.
  */
-export async function structureRequest<T>(path: string, options: { body?: unknown; key?: string; method?: "POST" | "PATCH" } = {}): Promise<ApiResult<T>> {
+export async function structureRequest<T>(path: string, options: { body?: unknown; key?: string; method?: "POST" | "PATCH" | "PUT" } = {}): Promise<ApiResult<T>> {
   try {
     const hasBody = options.body !== undefined;
     const response = await fetch("/api/v1/" + path, {
@@ -36,7 +36,7 @@ export function structureFailureMessage(status: number): string {
 }
 
 export type ScopeCampus = { id: string; code: string; name: string };
-export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; campuses: ScopeCampus[] };
+export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; canSpaces: boolean; campuses: ScopeCampus[] };
 
 /** Loads a resource and exposes a reload; the failure status is kept for the notice. */
 export function useResource<T>(path: string | null) {

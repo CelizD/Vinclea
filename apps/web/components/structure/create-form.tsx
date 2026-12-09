@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { structureRequest } from "@/lib/structure-api";
 
 export type Field = {
-  name: string; label: string; kind?: "text" | "number" | "time" | "date" | "select" | "checkbox";
+  name: string; label: string; kind?: "text" | "number" | "time" | "date" | "datetime-local" | "select" | "checkbox";
   options?: Array<{ value: string; label: string }>; required?: boolean; maxLength?: number; placeholder?: string;
 };
 export type Values = Record<string, string | boolean>;
@@ -18,8 +18,8 @@ export type Values = Record<string, string | boolean>;
  * One idempotent creation form. `build` turns the raw values into the request body (or null when a value
  * cannot be sent); the server validates and authorizes again. A retry after failure reuses the key.
  */
-export function CreateForm({ title, hint, fields, path, build, onDone }: {
-  title: string; hint?: string; fields: Field[]; path: string | ((values: Values) => string);
+export function CreateForm({ title, hint, fields, path, build, onDone, method }: {
+  title: string; hint?: string; fields: Field[]; path: string | ((values: Values) => string); method?: "POST" | "PATCH" | "PUT";
   build: (values: Values) => unknown | null; onDone: () => void;
 }) {
   const last = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -42,7 +42,7 @@ export function CreateForm({ title, hint, fields, path, build, onDone }: {
     const fingerprint = target + JSON.stringify(body);
     if (last.current?.fingerprint !== fingerprint) last.current = { fingerprint, key: crypto.randomUUID() };
     setBusy(true);
-    const result = await structureRequest<unknown>(target, { body, key: last.current.key });
+    const result = await structureRequest<unknown>(target, { body, key: last.current.key, method });
     setBusy(false);
     if (!result.ok) { setFailure(result.status); return; }
     last.current = null; setFailure(null); setDone(true); form.reset(); onDone();
@@ -80,7 +80,7 @@ export function CreateForm({ title, hint, fields, path, build, onDone }: {
               </div>
             );
           })}
-          <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Crear"}</Button></div>
+          <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Guardando…" : method === undefined || method === "POST" ? "Crear" : "Guardar"}</Button></div>
         </form>
         {invalid && <p role="note" className="text-sm text-destructive">Revisa los valores: algún campo numérico, de hora o de fecha no es válido.</p>}
         <StructureFailure status={failure} />

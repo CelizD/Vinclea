@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -17,7 +17,7 @@ async function mockApi(page: Page, handler: (request: Recorded, route: Route) =>
     const request = route.request();
     const recorded = {
       method: request.method(), path: (({ pathname, search }) => pathname.replace("/api/v1/", "") + search)(new URL(request.url())),
-      key: request.headers()["idempotency-key"], body: request.method() === "POST" || request.method() === "PATCH" ? (request.postDataJSON() as unknown) : undefined,
+      key: request.headers()["idempotency-key"], body: request.method() === "POST" || request.method() === "PATCH" || request.method() === "PUT" ? (request.postDataJSON() as unknown) : undefined,
     };
     calls.push(recorded);
     await handler(recorded, route);
@@ -614,4 +614,82 @@ test("the readiness report lists what is missing instead of hiding it", async ({
   await page.reload();
   await expect(page.getByText("Lista para generar horarios: no hay pendientes.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Pendientes" })).toHaveCount(0);
+});
+
+test("spaces are created and equipped with idempotent requests and the server decides", async ({ page }) => {
+  const space = { id: id(160), floorId: id(161), code: "LAB1", name: "Laboratorio 1", kind: "LABORATORY", capacity: 30, accessible: true, active: true, equipment: [], windows: [] };
+  const equipment = [{ id: id(162), code: "PC", name: "Computadores", active: true }];
+  let spaces = [space];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/structure")) return json(route, 200, { structure: { ...emptyStructure, buildings: [{ id: id(163), code: "B1", name: "Edificio", active: true, floors: [{ id: id(161), level: 1, label: "Piso 1", accessible: true, active: true }] }] } });
+    if (request.method === "POST" && request.path.endsWith("/spaces")) { spaces = [...spaces, { ...space, id: id(164), code: "A1", name: "Aula 1", kind: "CLASSROOM" }]; return json(route, 201, spaces[1]); }
+    if (request.method === "PUT") return json(route, 200, { spaceId: id(160), equipmentId: id(162), quantity: 20 });
+    if (request.path.endsWith("/activation")) return json(route, 409, {});
+    if (request.path.includes("/spaces/campuses/")) return json(route, 200, { spaces: { equipment, spaces, reservations: [] } });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/espacios");
+  const list = page.getByRole("list", { name: "Espacios" });
+  await expect(list).toContainText("LAB1 · Laboratorio 1 · Laboratorio · capacidad 30 · accesible");
+  await expect(list).toContainText("Disponibilidad semanal: sin declarar (el espacio no se considera disponible)");
+  const form = page.getByRole("form", { name: "Crear espacio" });
+  await form.getByLabel("Piso").selectOption(id(161));
+  await form.getByLabel("Código").fill("A1");
+  await form.getByLabel("Nombre").fill("Aula 1");
+  await form.getByLabel("Tipo").selectOption("CLASSROOM");
+  await form.getByLabel("Capacidad").fill("0");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByRole("note")).toContainText("Revisa los valores");
+  await form.getByLabel("Capacidad").fill("25");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(list).toContainText("A1 · Aula 1 · Salón · capacidad 30");
+  const created = calls.find((call) => call.method === "POST" && call.path.endsWith("/spaces"));
+  expect(created?.path).toBe(`institutions/${id(1)}/spaces/campuses/${id(2)}/spaces`);
+  expect(created?.body).toEqual({ floorId: id(161), code: "A1", name: "Aula 1", kind: "CLASSROOM", capacity: 25, accessible: false });
+  expect(created?.key).toMatch(/^[0-9a-f-]{36}$/);
+  const equip = page.getByRole("form", { name: "Equipar espacio" });
+  await equip.getByLabel("Espacio").selectOption(id(160));
+  await equip.getByLabel("Equipamiento").selectOption(id(162));
+  await equip.getByLabel("Cantidad").fill("20");
+  await equip.getByRole("button", { name: "Guardar" }).click();
+  await expect.poll(() => calls.some((call) => call.method === "PUT")).toBe(true);
+  const put = calls.find((call) => call.method === "PUT");
+  expect(put?.path).toBe(`institutions/${id(1)}/spaces/campuses/${id(2)}/spaces/${id(160)}/equipment/${id(162)}`);
+  expect(put?.body).toEqual({ quantity: 20 });
+  await page.getByRole("button", { name: "Desactivar espacio LAB1" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("No se puede");
+});
+
+test("the space usage report keeps an invalid locked assignment visible and lists what is missing", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(170), code: "2027-A", name: "A", status: "ACTIVE" }], subjects: [{ id: id(171), code: "INF", name: "Informática", active: true }],
+    teachers: [], grades: [{ id: id(172), code: "G1", name: "Grado 1", active: true }],
+  };
+  const groups = [{ id: id(173), periodId: id(170), code: "1A", size: 25, active: true }, { id: id(174), periodId: id(170), code: "1B", size: 20, active: true }];
+  const plan = {
+    assignments: [{ id: id(175), groupId: id(173), subjectId: id(171), spaceId: id(176), locked: true, active: true, valid: false, issues: ["capacity", "equipment"] }],
+    needs: [{ groupId: id(173), requiresAccessible: true }], missing: [{ groupId: id(174), subjectId: id(171), requiredKind: "LABORATORY" }],
+  };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.endsWith("/curriculum")) return json(route, 200, { curriculum: [{ id: id(177), gradeId: id(172), subjectId: id(171), active: true }] });
+    if (request.path.endsWith("/spaces/rules")) return json(route, 200, { rules: [{ id: id(178), entryId: id(177), kind: "LABORATORY", preferredFloor: 1, equipment: [{ equipmentId: id(179), quantity: 25 }] }] });
+    if (request.path.endsWith("/lock")) return json(route, 201, { id: id(175), locked: false });
+    if (request.path.includes("/plan/")) return json(route, 200, { plan });
+    if (request.path.includes("/spaces/campuses/")) return json(route, 200, { spaces: { equipment: [{ id: id(179), code: "PC", name: "PC", active: true }], spaces: [{ id: id(176), code: "LAB1", name: "Lab", kind: "LABORATORY", active: true }] } });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/uso-espacios");
+  const assignments = page.getByRole("list", { name: "Asignaciones de espacio" });
+  await expect(assignments).toContainText("Grupo 1A · INF → LAB1 · bloqueada · inválida: el espacio es más pequeño que el grupo; falta equipamiento exigido");
+  await expect(page.getByRole("list", { name: "Sin espacio asignado" })).toContainText("El grupo 1B necesita un espacio de tipo laboratorio para INF.");
+  await expect(page.getByRole("list", { name: "Reglas de uso" })).toContainText("G1 · INF · Laboratorio · piso preferido 1 · requiere PC × 25");
+  await expect(page.getByRole("list", { name: "Grupos con necesidad de accesibilidad" })).toContainText("El grupo 1A requiere un espacio accesible.");
+  await page.getByRole("button", { name: "Desbloquear asignación de 1A" }).click();
+  await expect.poll(() => calls.some((call) => call.path.endsWith("/lock"))).toBe(true);
+  expect(calls.find((call) => call.path.endsWith("/lock"))?.body).toEqual({ locked: false });
+  expect(calls.find((call) => call.path.includes("/plan/"))?.path).toBe(`institutions/${id(1)}/spaces/campuses/${id(2)}/plan/${id(170)}`);
 });

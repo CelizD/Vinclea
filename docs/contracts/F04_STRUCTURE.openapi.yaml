@@ -673,6 +673,168 @@ paths:
         "200": { description: "{ suggestions: { proposals: [...], unmatched: [...] } }" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}:
+    get:
+      operationId: readSpaces
+      summary: "CANDIDATE (F06). Spaces, equipment catalog and active reservations of a campus. Needs spaces:manage and the campus grant. Response { spaces: { equipment, spaces, reservations } }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces:
+    post:
+      operationId: createSpace
+      summary: "CANDIDATE (F06). Body { floorId, code, name, kind: CLASSROOM|LABORATORY|SPECIAL, capacity 1..10000, accessible }. Idempotency-Key required. 409 duplicate code."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces/{spaceId}:
+    patch:
+      operationId: updateSpace
+      summary: "CANDIDATE (F06). Body { name, kind, capacity, accessible }; the code never changes."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces/{spaceId}/activation:
+    post:
+      operationId: setSpaceActive
+      summary: "CANDIDATE (F06). Body { active }; 409 while a locked assignment uses the space."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/equipment:
+    post:
+      operationId: createEquipmentType
+      summary: "CANDIDATE (F06). Body { code, name }; institution-wide catalog."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/equipment/{equipmentId}/activation:
+    post:
+      operationId: setEquipmentActive
+      summary: "CANDIDATE (F06). Body { active }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces/{spaceId}/equipment/{equipmentId}:
+    put:
+      operationId: setSpaceEquipment
+      summary: "CANDIDATE (F06). Body { quantity 0..10000 }; 0 means none."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces/{spaceId}/windows:
+    post:
+      operationId: addSpaceWindow
+      summary: "CANDIDATE (F06). Body { weekday 1..7, start, end } half-open; 409 on overlap. A space without windows is not available."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/windows/{windowId}/activation:
+    post:
+      operationId: setSpaceWindowActive
+      summary: "CANDIDATE (F06). Body { active }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/spaces/{spaceId}/reservations:
+    post:
+      operationId: createSpaceReservation
+      summary: "CANDIDATE (F06). Body { start, end (ISO instants), label, kind: RESERVATION|BLOCK, seats|null }. Partial reservations (seats) only in laboratories and never above capacity; 409 on overlap."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/reservations/{reservationId}/cancel:
+    post:
+      operationId: cancelSpaceReservation
+      summary: "CANDIDATE (F06). Empty body {}; releases the interval; 409 if already cancelled."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/rules:
+    get:
+      operationId: readSpaceRules
+      summary: "CANDIDATE (F06). Usage rules per curriculum entry. Response { rules }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/rules/{entryId}:
+    put:
+      operationId: setSpaceRule
+      summary: "CANDIDATE (F06). Body { kind, preferredFloor|null, equipment: [{ equipmentId, quantity }] } replaces the previous rule; the floor is only a preference."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/groups/{groupId}/need:
+    put:
+      operationId: setGroupSpaceNeed
+      summary: "CANDIDATE (F06). Body { requiresAccessible }; no diagnosis or personal data is stored."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/plan/{periodId}:
+    get:
+      operationId: readSpacePlan
+      summary: "CANDIDATE (F06). Assignments with validity and issues (inactive, capacity, kind, equipment, accessibility), group needs and group-subjects still missing a required space. Response { plan }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/assignments:
+    post:
+      operationId: setSpaceAssignment
+      summary: "CANDIDATE (F06). Body { groupId, subjectId, spaceId }; 422 if the space does not fit; 409 if the existing one is locked or the period is archived."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/assignments/{assignmentId}/lock:
+    post:
+      operationId: setSpaceAssignmentLock
+      summary: "CANDIDATE (F06). Body { locked }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/spaces/campuses/{campusId}/assignments/{assignmentId}/activation:
+    post:
+      operationId: setSpaceAssignmentActive
+      summary: "CANDIDATE (F06). Body { active }; 409 for a locked or invalid assignment."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

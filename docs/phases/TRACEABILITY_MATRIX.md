@@ -65,3 +65,13 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-03.02 (disponibilidad recurrente y excepciones) | migración `20261209150000_teacher_availability`, `teacher-availability.sql`, HTTP, e2e `/configuracion/disponibilidad` | Rebanada 4 hecha; decisiones candidatas sin aprobar |
 | RF-03.03, BR-04/05/06 (bloques consecutivos, requisitos de sesión, informe de preparación) | migración `20261209160000_session_requirements`, `session-requirements.sql`, HTTP, e2e simulado y real | Rebanada 5 hecha; decisiones candidatas sin aprobar |
 | RF-03.05 (asignación automática) | `suggest_teaching_assignments`, `GET ./requirements/:periodId/suggestions`, `tests/integration/assignment-suggestions.sql` | Solo sugerencia de lectura (candidata pendiente de aprobación); usa disponibilidad, no competencias ni choques de horario |
+
+## Avance F06 (borrador, sin cerrar)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-04.01 salones, laboratorios y especiales, capacidad, tipo, piso y equipamiento | `create_space`, `update_space`, `set_space_active`, equipamiento y `/configuracion/espacios`; `spaces.sql`, HTTP, unitarias, e2e | Implementado (candidato): capacidad > 0 y claves compuestas impiden referencias cruzadas |
+| RF-04.02 disponibilidad, reservas parciales y bloqueos | ventanas semanales, reservas, bloqueos, parciales en laboratorios; exclusión de intervalos y disparador | Implementado (candidato); significado de reserva parcial de Informática pendiente |
+| RF-04.03 restricciones por materia, carrera, tipo y accesibilidad | regla de uso por currículo (tipo, equipamiento, piso preferido) y necesidad de accesibilidad por grupo, sin diagnósticos | Implementado (candidato); el piso preferido solo se guarda |
+| RF-04.04 asignación manual y bloqueo de laboratorios | `set_space_assignment`, bloqueo, `read_space_plan` con asignaciones inválidas y faltantes | Implementado (candidato); la conservación por el motor corresponde a F07 |
+| BR-07, BR-08, BR-09 | `space_fit_issues` valida capacidad, tipo, equipo y accesibilidad; una asignación bloqueada no se reemplaza ni desactiva | Implementado (candidato) |
