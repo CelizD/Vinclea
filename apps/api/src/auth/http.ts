@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Put, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,8 +15,9 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters } from "../structure/input";
 import { createSchedulingRunner } from "../scheduling/runner";
+import { applyEdits, EditError, type Placement } from "../scheduling/edits";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -177,6 +178,18 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       jobCancel: (secret: string, t: string, campus: string, job: string, key: string) => cancelSchedulingJob(authClient, sessionDigest(secret), t, campus, job, key),
       jobs: (secret: string, t: string, campus: string, period: string) => readSchedulingJobs(authClient, sessionDigest(secret), t, campus, period),
       job: (secret: string, t: string, campus: string, job: string) => readSchedulingJob(authClient, sessionDigest(secret), t, campus, job),
+      versions: (secret: string, t: string, campus: string, period: string) => readScheduleVersions(authClient, sessionDigest(secret), t, campus, period),
+      version: (secret: string, t: string, campus: string, version: string) => readScheduleVersion(authClient, sessionDigest(secret), t, campus, version),
+      versionWork: (secret: string, t: string, campus: string, version: string) => readScheduleVersionForValidation(authClient, sessionDigest(secret), t, campus, version),
+      versionCreate: (secret: string, t: string, campus: string, job: string, name: string, key: string) => createScheduleVersion(authClient, sessionDigest(secret), t, campus, job, name, key),
+      versionFork: (secret: string, t: string, campus: string, version: string, name: string, key: string) => forkScheduleVersion(authClient, sessionDigest(secret), t, campus, version, name, key),
+      versionEdit: (secret: string, t: string, campus: string, version: string, revision: number, edits: unknown, verdict: unknown, key: string) =>
+        editScheduleVersion(authClient, sessionDigest(secret), t, campus, version, revision, edits as never, verdict as never, key),
+      versionDiscard: (secret: string, t: string, campus: string, version: string, revision: number, key: string) => discardScheduleVersion(authClient, sessionDigest(secret), t, campus, version, revision, key),
+      versionPublish: (secret: string, t: string, campus: string, version: string, revision: number, verdict: unknown, key: string) =>
+        publishScheduleVersion(authClient, sessionDigest(secret), t, campus, version, revision, verdict as never, key),
+      versionCompare: (secret: string, t: string, campus: string, base: string, other: string) => compareScheduleVersions(authClient, sessionDigest(secret), t, campus, base, other),
+      published: (secret: string, t: string, campus: string, period: string, filters: Parameters<typeof readPublishedSchedule>[5]) => readPublishedSchedule(authClient, sessionDigest(secret), t, campus, period, filters),
       requirements: (secret: string, t: string, campus: string, period: string) => readSessionRequirements(authClient, sessionDigest(secret), t, campus, period),
       curriculumBlocks: (secret: string, t: string, entry: string, blocks: number, key: string) =>
         setCurriculumBlocks(authClient, sessionDigest(secret), t, entry, blocks, key),
@@ -204,6 +217,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
 }
 
 type Runtime = NonNullable<ReturnType<typeof createAuthRuntime>>;
+/** The validator sees only what it needs; `locked` is a property of the stored draft. */
+const toPlacement = (item: Placement) => ({ requirementId: item.requirementId, occurrence: item.occurrence, blockIds: item.blockIds, spaceId: item.spaceId });
 
 @Controller("api/v1/auth/session")
 export class BrowserSessionsController {
@@ -672,7 +687,7 @@ export class InstitutionStructureController {
       if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
       throw error;
     }
-    const result = await run(secret, checked, parsed, key).catch(() => { throw new ServiceUnavailableException(); });
+    const result = await run(secret, checked, parsed, key).catch((error) => { if (error instanceof HttpException) throw error; throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
       case "ok": return result[resultKey];
       case "forbidden": throw new ForbiddenException();
@@ -870,6 +885,109 @@ export class InstitutionStructureController {
   cancelJob(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("jobId") jobId: unknown, @Body() body: unknown) {
     return this.mutate("job", { cookie, origin, site, key }, { tenantId, campusId, jobId }, body, parseEmpty,
       (secret, id, _input, k) => this.auth.structure.jobCancel(secret, id.tenantId, id.campusId, id.jobId, k));
+  }
+
+  // F08: schedule versions, manual edits, publication and consultation. Every save carries the revision the client saw; the independent
+  // validator decides before anything is stored and the database re-checks revision, locks and overlaps.
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/versions")
+  @Header("Cache-Control", "private, no-store")
+  listScheduleVersions(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "versions", (secret, id) => this.auth.structure.versions(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId")
+  @Header("Cache-Control", "private, no-store")
+  readScheduleVersionDetail(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown) {
+    return this.read(cookie, { tenantId, campusId, versionId }, "version", (secret, id) => this.auth.structure.version(secret, id.tenantId, id.campusId, id.versionId));
+  }
+
+  /** Validates the stored draft without changing anything (RF-07.01: integral validation before publishing). */
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/validation")
+  @Header("Cache-Control", "private, no-store")
+  validateScheduleVersion(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown) {
+    return this.read(cookie, { tenantId, campusId, versionId }, "validation", async (secret, id) => {
+      const loaded = await this.auth.structure.versionWork(secret, id.tenantId, id.campusId, id.versionId);
+      if (loaded?.outcome !== "ok") return loaded as StructureResult;
+      const work = loaded.work as unknown as { document: unknown; placements: Placement[] };
+      const verdict = await this.auth.scheduler.validate(work.document, work.placements.map(toPlacement), false);
+      return { outcome: "ok", validation: { ...verdict, violations: verdict.violations.slice(0, 50) } } as unknown as StructureResult;
+    });
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/comparison/:otherId")
+  @Header("Cache-Control", "private, no-store")
+  compareScheduleVersionPair(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown, @Param("otherId") otherId: unknown) {
+    return this.read(cookie, { tenantId, campusId, versionId, otherId }, "comparison", (secret, id) => this.auth.structure.versionCompare(secret, id.tenantId, id.campusId, id.versionId, id.otherId));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/jobs/:jobId/versions")
+  @Header("Cache-Control", "private, no-store")
+  createScheduleVersionFromJob(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("jobId") jobId: unknown, @Body() body: unknown) {
+    return this.mutate("version", { cookie, origin, site, key }, { tenantId, campusId, jobId }, body, parseVersionName,
+      (secret, id, input, k) => this.auth.structure.versionCreate(secret, id.tenantId, id.campusId, id.jobId, input.name, k));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/forks")
+  @Header("Cache-Control", "private, no-store")
+  forkScheduleVersionDraft(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown, @Body() body: unknown) {
+    return this.mutate("version", { cookie, origin, site, key }, { tenantId, campusId, versionId }, body, parseVersionName,
+      (secret, id, input, k) => this.auth.structure.versionFork(secret, id.tenantId, id.campusId, id.versionId, input.name, k));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/discard")
+  @Header("Cache-Control", "private, no-store")
+  discardScheduleVersionDraft(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown, @Body() body: unknown) {
+    return this.mutate("version", { cookie, origin, site, key }, { tenantId, campusId, versionId }, body, parseRevision,
+      (secret, id, input, k) => this.auth.structure.versionDiscard(secret, id.tenantId, id.campusId, id.versionId, input.expectedRevision, k));
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/edits")
+  @Header("Cache-Control", "private, no-store")
+  editScheduleVersionDraft(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown, @Body() body: unknown) {
+    return this.mutate("version", { cookie, origin, site, key }, { tenantId, campusId, versionId }, body, parseScheduleEdits, async (secret, id, input, k) => {
+      const loaded = await this.auth.structure.versionWork(secret, id.tenantId, id.campusId, id.versionId);
+      if (loaded?.outcome !== "ok") return loaded as StructureResult;
+      const work = loaded.work as unknown as { status: string; revision: number; document: unknown; placements: Placement[] };
+      // A replay of an applied edit finds the draft already advanced: the database answers it from its operation log (never a new save).
+      const replayOr = async (outcome: string) => {
+        const replay = await this.auth.structure.versionEdit(secret, id.tenantId, id.campusId, id.versionId, input.expectedRevision, input.edits, { valid: false }, k);
+        return replay?.outcome === "ok" ? replay : { outcome } as StructureResult;
+      };
+      if (work.status !== "draft" || work.revision !== input.expectedRevision) return replayOr("conflict");
+      let proposed: Placement[];
+      try { proposed = applyEdits(work.placements, input.edits); } catch (error) { if (error instanceof EditError) return replayOr(error.outcome); throw error; }
+      const verdict = await this.auth.scheduler.validate(work.document, proposed.map(toPlacement), false);
+      if (!verdict.valid) throw new UnprocessableEntityException({ valid: false, violations: verdict.violations.slice(0, 50) });
+      return this.auth.structure.versionEdit(secret, id.tenantId, id.campusId, id.versionId, input.expectedRevision, input.edits, verdict, k);
+    });
+  }
+
+  @Post("institutions/:tenantId/scheduling/campuses/:campusId/versions/:versionId/publication")
+  @Header("Cache-Control", "private, no-store")
+  publishScheduleVersionDraft(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("versionId") versionId: unknown, @Body() body: unknown) {
+    return this.mutate("version", { cookie, origin, site, key }, { tenantId, campusId, versionId }, body, parseRevision, async (secret, id, input, k) => {
+      const loaded = await this.auth.structure.versionWork(secret, id.tenantId, id.campusId, id.versionId);
+      if (loaded?.outcome !== "ok") return loaded as StructureResult;
+      const work = loaded.work as unknown as { status: string; revision: number; document: unknown; placements: Placement[] };
+      if (work.status !== "draft" || work.revision !== input.expectedRevision) {
+        const replay = await this.auth.structure.versionPublish(secret, id.tenantId, id.campusId, id.versionId, input.expectedRevision, { valid: false }, k);
+        return replay?.outcome === "ok" ? replay : { outcome: "conflict" } as StructureResult;
+      }
+      // BR-13 / BR-22: the whole schedule is validated and must be complete; the database counts the sessions again.
+      const verdict = await this.auth.scheduler.validate(work.document, work.placements.map(toPlacement), true);
+      if (!verdict.valid || !verdict.complete) throw new UnprocessableEntityException({ valid: verdict.valid, complete: verdict.complete, placed: verdict.placed, expected: verdict.expected, violations: verdict.violations.slice(0, 50) });
+      return this.auth.structure.versionPublish(secret, id.tenantId, id.campusId, id.versionId, input.expectedRevision, verdict, k);
+    });
+  }
+
+  /** The published schedule of a period; filters by group, teacher, space, shift and program. Drafts are never served here (RF-07.01). */
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/published")
+  @Header("Cache-Control", "private, no-store")
+  readPublishedScheduleOfPeriod(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown, @Query() query: Record<string, unknown>) {
+    let filters: ReturnType<typeof parsePublishedFilters>;
+    try { filters = parsePublishedFilters(query ?? {}); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    return this.read(cookie, { tenantId, campusId, periodId }, "published", (secret, id) => this.auth.structure.published(secret, id.tenantId, id.campusId, id.periodId, {
+      groupId: filters.groupId ?? null, teacherId: filters.teacherId ?? null, spaceId: filters.spaceId ?? null, shiftId: filters.shiftId ?? null, programId: filters.programId ?? null }));
   }
 
   @Get("institutions/:tenantId/spaces/campuses/:campusId")

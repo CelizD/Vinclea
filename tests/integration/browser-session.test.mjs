@@ -35,7 +35,29 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   let email;
   let emailVerified;
   // Fake scheduler service for F07: the mode decides what the "solver" answers; `gate` holds a job in `running`.
-  const scheduler = { mode: "ok", calls: [], gate: null };
+  const scheduler = { mode: "ok", validate: "ok", calls: [], validations: [], gate: null };
+  // A fake "engine": places every session of the snapshot on its own consecutive blocks (unique per session, so no teacher, group or space clashes).
+  const place = (snapshot) => {
+    const days = new Map();
+    for (const block of snapshot.blocks) { const key = `${block.weekday}|${block.shiftId}`; days.set(key, [...(days.get(key) ?? []), block]); }
+    for (const list of days.values()) list.sort((a, b) => a.start - b.start);
+    const used = new Set(), placements = [];
+    for (const req of snapshot.requirements) {
+      const space = snapshot.spaces.find((item) => item.kind === (req.rule?.kind ?? "CLASSROOM") && item.capacity >= req.occupants);
+      for (let occurrence = 0; occurrence < req.sessionsPerWeek && space; occurrence++) {
+        for (const list of days.values()) {
+          const at = list.findIndex((_, i) => list.slice(i, i + req.blocksPerSession).length === req.blocksPerSession
+            && list.slice(i, i + req.blocksPerSession).every((b, j, all) => !used.has(b.id) && (j === 0 || all[j - 1].end === b.start)));
+          if (at < 0) continue;
+          const blockIds = list.slice(at, at + req.blocksPerSession).map((b) => b.id);
+          blockIds.forEach((id) => used.add(id));
+          placements.push({ requirementId: req.id, occurrence, blockIds, spaceId: space.id });
+          break;
+        }
+      }
+    }
+    return placements;
+  };
   const runtime = auth.createAuthRuntime({
     SCHEDULER_URL: "https://scheduler.invalid",
     SCHEDULER_TOKEN: "ci-scheduler-token-0123456789",
@@ -89,13 +111,23 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
           active: new URLSearchParams(init.body).get("token") === "fixture-access",
           iss: issuer, aud: "vinclea-ci", sub: subject, exp: now + 120, amr: ["pwd", "otp"],
         });
+      case "/v1/validate": {
+        const body = JSON.parse(init.body);
+        scheduler.validations.push({ authorization: init.headers.authorization, requireComplete: body.requireComplete, placements: body.placements.length });
+        if (scheduler.validate === "down") throw new Error("connection refused");
+        const expected = body.snapshot.requirements.reduce((sum, item) => sum + item.sessionsPerWeek, 0);
+        const reject = scheduler.validate === "reject";
+        return Response.json({ valid: !reject, complete: !reject && scheduler.validate !== "incomplete" && body.placements.length === expected, placed: body.placements.length, expected,
+          violations: reject ? [{ code: "teacher_overlap", requirementId: "x" }] : [], warnings: [] });
+      }
       case "/v1/solve": {
         scheduler.calls.push({ authorization: init.headers.authorization, body: JSON.parse(init.body) });
         if (scheduler.gate) await scheduler.gate;
         if (scheduler.mode === "down") throw new Error("connection refused");
         if (scheduler.mode === "http500") return new Response(null, { status: 500 });
         if (scheduler.mode === "malformed") return Response.json({ nothing: true });
-        const result = { jobStatus: "completed", solverStatus: "feasible", completeness: "partial", placements: [], unplaced: [], score: 0, solver: "fake", stats: {} };
+        const placements = scheduler.mode === "place" ? place(JSON.parse(init.body).snapshot) : [];
+        const result = { jobStatus: "completed", solverStatus: "feasible", completeness: "partial", placements, unplaced: [], score: 0, solver: "fake", stats: {} };
         return Response.json({ result, validation: { valid: scheduler.mode !== "invalid", violations: scheduler.mode === "invalid" ? [{ code: "teacher_overlap" }] : [] }, solverVersion: "fake" });
       }
       default:
@@ -560,7 +592,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"scheduling:manage"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -578,7 +610,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -1039,6 +1071,136 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(jobList.length, 6);
       assert.equal((await schedRead(`/jobs/${fixture(999)}`)).status, 404);
       assert.equal((await schedRead(`/periods/${periodB.id}/jobs`, "")).status, 401);
+      // F08: versions, manual edits, publication. A fresh period keeps this scenario self-contained: one group, one subject and its two-block sessions.
+      const blocksPath = `${campusPath}/shifts/${shiftId}/blocks`;
+      assert.equal((await send(blocksPath, { weekday: 1, start: "07:50", end: "08:40" }, "f8-b0")).status, 201);
+      for (let day = 2; day <= 5; day++) {
+        assert.equal((await send(blocksPath, { weekday: day, start: "07:00", end: "07:50" }, `f8-b${day}a`)).status, 201);
+        assert.equal((await send(blocksPath, { weekday: day, start: "07:50", end: "08:40" }, `f8-b${day}b`)).status, 201);
+      }
+      const periodC = await (await send(`${planPath}/periods`, { code: "2028-A", name: "Semestre 28A", startDate: "2028-02-01", endDate: "2028-06-30" }, "f8-p")).json();
+      const groupZ = await (await send(groupsPath, { periodId: periodC.id, gradeId: gradeForGroups.id, code: "Z1", size: 30 }, "f8-g")).json();
+      assert.equal((await send(`${planPath}/campuses/${fixture(4)}/assignments`, { groupId: groupZ.id, subjectId: subjectC.id, teacherId: teacherA.id }, "f8-a")).status, 201);
+      const snapC = await (await send(`${schedBase}/periods/${periodC.id}/snapshots`, {}, "f8-s")).json();
+      const docC = (await (await schedRead(`/snapshots/${snapC.id}`)).json()).snapshot.document;
+      assert.equal(docC.requirements.length, 1);
+      assert.equal(docC.unscheduled.length, 0);
+      const sessionsC = docC.requirements[0].sessionsPerWeek;
+      scheduler.mode = "place";
+      const jobC = await (await send(`${schedBase}/snapshots/${snapC.id}/jobs`, jobBody, "f8-j")).json();
+      await waitJob(jobC.id, ["completed"]);
+      scheduler.mode = "ok";
+      const readVersion = async (id) => (await (await schedRead(`/versions/${id}`)).json()).version;
+      const sendV = (path, body, key, opts) => send(`${schedBase}/${path}`, body, key, opts);
+      // Draft from a completed job.
+      for (const bad of [{}, { name: " " }, { name: "A", extra: 1 }]) assert.equal((await sendV(`jobs/${jobC.id}/versions`, bad, "f8-v0")).status, 422);
+      assert.equal((await sendV(`jobs/${jobC.id}/versions`, { name: "P1" }, "f8-v0", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await sendV(`jobs/${jobC.id}/versions`, { name: "P1" }, "f8-v0", { tenant: 3 })).status, 403);
+      assert.equal((await sendV(`jobs/${jobC.id}/versions`, { name: "P1" }, "f8-v0", { session: "" })).status, 401);
+      assert.equal((await sendV(`jobs/${fixture(999)}/versions`, { name: "P1" }, "f8-v0")).status, 404);
+      assert.equal((await sendV(`jobs/${running.id}/versions`, { name: "P1" }, "f8-v0")).status, 409);
+      const versionCreated = await sendV(`jobs/${jobC.id}/versions`, { name: "Propuesta 1" }, "f8-v1");
+      assert.equal(versionCreated.status, 201);
+      const draft = await versionCreated.json();
+      assert.equal(draft.status, "draft");
+      assert.equal(draft.assignments, sessionsC);
+      assert.deepEqual(await (await sendV(`jobs/${jobC.id}/versions`, { name: "Propuesta 1" }, "f8-v1")).json(), draft);
+      const detail = await readVersion(draft.id);
+      assert.equal(detail.assignmentList.length, sessionsC);
+      assert.equal(detail.blocks.length >= 10, true);
+      assert.equal((await (await schedRead(`/periods/${periodC.id}/versions`)).json()).versions.length, 1);
+      assert.equal((await schedRead(`/versions/${fixture(999)}`)).status, 404);
+      assert.equal((await schedRead(`/versions/x`)).status, 422);
+      assert.equal((await schedRead(`/periods/${periodC.id}/versions`, "")).status, 401);
+      assert.equal((await (await schedRead(`/versions/${draft.id}/validation`)).json()).validation.valid, true);
+      // Edits: the validator decides before saving, the revision guards concurrency, locked assignments stay put.
+      const first = detail.assignmentList[0];
+      const lockEdit = { expectedRevision: 1, edits: [{ op: "lock", requirementId: first.requirementId, occurrence: first.occurrence, locked: true }] };
+      for (const bad of [{}, { expectedRevision: 0, edits: lockEdit.edits }, { expectedRevision: 1, edits: [] }, { expectedRevision: 1, edits: [{ op: "explode" }] }, { expectedRevision: 1, edits: [{ ...lockEdit.edits[0], locked: "yes" }] },
+        { expectedRevision: 1, edits: [{ ...lockEdit.edits[0], extra: 1 }] }, { expectedRevision: 1, edits: [{ op: "move", requirementId: first.requirementId, occurrence: 0, blockIds: [], spaceId: first.spaceId }] }, { ...lockEdit, extra: 1 }])
+        assert.equal((await sendV(`versions/${draft.id}/edits`, bad, "f8-e0")).status, 422);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e0", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e0", { tenant: 3 })).status, 403);
+      assert.equal((await sendV(`versions/${fixture(999)}/edits`, lockEdit, "f8-e0")).status, 404);
+      scheduler.validate = "reject";
+      const rejected = await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e1");
+      assert.equal(rejected.status, 422);
+      assert.equal((await rejected.json()).violations[0].code, "teacher_overlap");
+      assert.equal((await readVersion(draft.id)).revision, 1);
+      scheduler.validate = "down";
+      assert.equal((await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e2")).status, 503);
+      scheduler.validate = "ok";
+      assert.equal((await sendV(`versions/${draft.id}/edits`, { ...lockEdit, expectedRevision: 7 }, "f8-e3")).status, 409);
+      const locked = await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e4");
+      assert.equal(locked.status, 201);
+      const afterLock = await locked.json();
+      assert.equal(afterLock.revision, 2);
+      assert.deepEqual(await (await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e4")).json(), afterLock);
+      assert.equal(scheduler.validations.at(-1).requireComplete, false);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, lockEdit, "f8-e5")).status, 409);
+      const moveLocked = { expectedRevision: 2, edits: [{ op: "move", requirementId: first.requirementId, occurrence: first.occurrence, blockIds: first.blockIds, spaceId: first.spaceId }] };
+      assert.equal((await sendV(`versions/${draft.id}/edits`, moveLocked, "f8-e6")).status, 409);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, { expectedRevision: 2, edits: [{ op: "remove", requirementId: first.requirementId, occurrence: first.occurrence }] }, "f8-e7")).status, 409);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, { expectedRevision: 2, edits: [{ op: "remove", requirementId: first.requirementId, occurrence: 99 }] }, "f8-e8")).status, 404);
+      const afterEdits = await readVersion(draft.id);
+      assert.equal(afterEdits.changes.length, 1);
+      assert.equal(afterEdits.assignmentList.find((item) => item.occurrence === first.occurrence && item.requirementId === first.requirementId).locked, true);
+      // Publication: complete, validated, permitted; never partial.
+      const publishPath = `versions/${draft.id}/publication`;
+      assert.equal((await sendV(publishPath, { expectedRevision: 2, extra: 1 }, "f8-pb0")).status, 422);
+      assert.equal((await sendV(publishPath, { expectedRevision: 2 }, "f8-pb0", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await sendV(publishPath, { expectedRevision: 2 }, "f8-pb0", { tenant: 3 })).status, 403);
+      assert.equal((await sendV(publishPath, { expectedRevision: 1 }, "f8-pb1")).status, 409);
+      scheduler.validate = "incomplete";
+      const incomplete = await sendV(publishPath, { expectedRevision: 2 }, "f8-pb2");
+      assert.equal(incomplete.status, 422);
+      assert.equal((await incomplete.json()).complete, false);
+      scheduler.validate = "reject";
+      assert.equal((await sendV(publishPath, { expectedRevision: 2 }, "f8-pb3")).status, 422);
+      scheduler.validate = "down";
+      assert.equal((await sendV(publishPath, { expectedRevision: 2 }, "f8-pb4")).status, 503);
+      scheduler.validate = "ok";
+      assert.equal((await (await schedRead(`/periods/${periodC.id}/published`)).json()).published, null);
+      const published = await sendV(publishPath, { expectedRevision: 2 }, "f8-pb5");
+      assert.equal(published.status, 201);
+      const publication = await published.json();
+      assert.equal(publication.status, "published");
+      assert.equal(scheduler.validations.at(-1).requireComplete, true);
+      assert.deepEqual(await (await sendV(publishPath, { expectedRevision: 2 }, "f8-pb5")).json(), publication);
+      assert.equal((await sendV(publishPath, { expectedRevision: 2 }, "f8-pb6")).status, 409);
+      assert.equal((await sendV(`versions/${draft.id}/edits`, { expectedRevision: 2, edits: [{ op: "lock", requirementId: first.requirementId, occurrence: first.occurrence, locked: false }] }, "f8-pb7")).status, 409);
+      assert.equal((await sendV(`versions/${draft.id}/discard`, { expectedRevision: 2 }, "f8-pb8")).status, 409);
+      // Consultation of the published schedule (drafts are never served) and its filters.
+      const publishedRead = async (query = "", session = elevatedCookie) => get(`/institutions/${fixture(2)}${schedBase}/periods/${periodC.id}/published${query}`, session);
+      const live = (await (await publishedRead()).json()).published;
+      assert.equal(live.id, draft.id);
+      assert.equal(live.assignments.length, sessionsC);
+      assert.equal((await (await publishedRead(`?groupId=${groupZ.id}`)).json()).published.assignments.length, sessionsC);
+      assert.equal((await (await publishedRead(`?groupId=${fixture(999)}`)).json()).published.assignments.length, 0);
+      assert.equal((await (await publishedRead(`?teacherId=${teacherA.id}&shiftId=${shiftId}`)).json()).published.assignments.length, sessionsC);
+      assert.equal((await publishedRead(`?groupId=x`)).status, 422);
+      assert.equal((await publishedRead("", "")).status, 401);
+      assert.equal((await get(`/institutions/${fixture(3)}${schedBase}/periods/${periodC.id}/published`)).status, 403);
+      // A change creates a new draft (fork); publishing it supersedes the previous publication; the two can be compared.
+      const forkCreated = await sendV(`versions/${draft.id}/forks`, { name: "Ajuste" }, "f8-f1");
+      assert.equal(forkCreated.status, 201);
+      const fork = await forkCreated.json();
+      assert.equal(fork.parentId, draft.id);
+      const moved = first.blockIds.length === 2 ? { op: "move", requirementId: first.requirementId, occurrence: first.occurrence, blockIds: first.blockIds, spaceId: detail.spaces.find((item) => item.id !== first.spaceId)?.id ?? first.spaceId } : null;
+      assert.equal((await sendV(`versions/${fork.id}/edits`, { expectedRevision: 1, edits: [{ ...moved, occurrence: first.occurrence }] }, "f8-f2")).status, 409);
+      assert.equal((await sendV(`versions/${fork.id}/edits`, { expectedRevision: 1, edits: [{ op: "lock", requirementId: first.requirementId, occurrence: first.occurrence, locked: false }] }, "f8-f3")).status, 201);
+      const compare = (await (await schedRead(`/versions/${draft.id}/comparison/${fork.id}`)).json()).comparison;
+      assert.equal(compare.unchanged, sessionsC);
+      assert.equal(compare.changed.length + compare.added.length + compare.removed.length, 0);
+      assert.equal((await schedRead(`/versions/${draft.id}/comparison/${fixture(999)}`)).status, 404);
+      assert.equal((await sendV(`versions/${fork.id}/publication`, { expectedRevision: 2 }, "f8-f4")).status, 201);
+      const versionsNow = (await (await schedRead(`/periods/${periodC.id}/versions`)).json()).versions;
+      assert.deepEqual(versionsNow.map((item) => item.status).sort(), ["published", "superseded"]);
+      assert.equal((await (await publishedRead()).json()).published.id, fork.id);
+      const spare = await (await sendV(`versions/${fork.id}/forks`, { name: "Descartable" }, "f8-f5")).json();
+      assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 9 }, "f8-d0")).status, 409);
+      assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 1 }, "f8-d1")).status, 201);
+      assert.equal((await sendV(`versions/${spare.id}/forks`, { name: "X" }, "f8-d2")).status, 409);
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);
@@ -1108,7 +1270,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

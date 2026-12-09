@@ -23,6 +23,20 @@ export async function structureRequest<T>(path: string, options: { body?: unknow
   }
 }
 
+/** Like `structureRequest` but keeps the JSON body of a refusal (e.g. the validator's violations on a 422). */
+export async function structureAction<T>(path: string, body: unknown, key: string): Promise<{ ok: true; status: number; body: T } | { ok: false; status: number; body: unknown }> {
+  try {
+    const response = await fetch("/api/v1/" + path, {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body),
+    });
+    const parsed: unknown = await response.json().catch(() => null);
+    return response.ok ? { ok: true, status: response.status, body: parsed as T } : { ok: false, status: response.status, body: parsed };
+  } catch {
+    return { ok: false, status: 0, body: null };
+  }
+}
+
 export function structureFailureMessage(status: number): string {
   switch (status) {
     case 401: return "Tu sesión no está activa.";
@@ -36,7 +50,7 @@ export function structureFailureMessage(status: number): string {
 }
 
 export type ScopeCampus = { id: string; code: string; name: string };
-export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; canSpaces: boolean; canSchedule: boolean; campuses: ScopeCampus[] };
+export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; canSpaces: boolean; canSchedule: boolean; canPublish: boolean; canViewSchedule: boolean; campuses: ScopeCampus[] };
 
 /** Loads a resource and exposes a reload; the failure status is kept for the notice. */
 export function useResource<T>(path: string | null) {

@@ -307,3 +307,58 @@ export function parseSchedulingJob(body: unknown) {
     requireComplete: input.requireComplete,
   };
 }
+
+// F08: version names, revisions and manual edits. The shape is validated here; the schedule itself is validated by the independent
+// validator and the database (revision, overlaps, locks) before anything is saved.
+export function parseVersionName(body: unknown) {
+  const input = record(body, ["name"]);
+  return { name: boundedText(input.name, "name", 200).trim() };
+}
+
+export function parseRevision(body: unknown) {
+  const input = record(body, ["expectedRevision"]);
+  return { expectedRevision: boundedInteger(input.expectedRevision, "expectedRevision", 1, 1000000) };
+}
+
+export type ScheduleEdit =
+  | { op: "place" | "move"; requirementId: string; occurrence: number; blockIds: string[]; spaceId: string }
+  | { op: "remove"; requirementId: string; occurrence: number }
+  | { op: "lock"; requirementId: string; occurrence: number; locked: boolean };
+
+function parseScheduleEdit(value: unknown): ScheduleEdit {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return fail("edits");
+  const op = (value as Record<string, unknown>).op;
+  if (op === "place" || op === "move") {
+    const input = record(value, ["op", "requirementId", "occurrence", "blockIds", "spaceId"]);
+    if (!Array.isArray(input.blockIds) || input.blockIds.length < 1 || input.blockIds.length > 6) return fail("blockIds");
+    return { op, requirementId: boundedText(input.requirementId, "requirementId", 200), occurrence: boundedInteger(input.occurrence, "occurrence", 0, 1000),
+      blockIds: input.blockIds.map((item) => boundedText(item, "blockIds", 64)), spaceId: parseInstitutionId(input.spaceId) };
+  }
+  if (op === "remove") {
+    const input = record(value, ["op", "requirementId", "occurrence"]);
+    return { op, requirementId: boundedText(input.requirementId, "requirementId", 200), occurrence: boundedInteger(input.occurrence, "occurrence", 0, 1000) };
+  }
+  if (op === "lock") {
+    const input = record(value, ["op", "requirementId", "occurrence", "locked"]);
+    if (typeof input.locked !== "boolean") return fail("locked");
+    return { op, requirementId: boundedText(input.requirementId, "requirementId", 200), occurrence: boundedInteger(input.occurrence, "occurrence", 0, 1000), locked: input.locked };
+  }
+  return fail("op");
+}
+
+export function parseScheduleEdits(body: unknown) {
+  const input = record(body, ["expectedRevision", "edits"]);
+  if (!Array.isArray(input.edits) || input.edits.length < 1 || input.edits.length > 200) fail("edits");
+  return { expectedRevision: boundedInteger(input.expectedRevision, "expectedRevision", 1, 1000000), edits: (input.edits as unknown[]).map(parseScheduleEdit) };
+}
+
+/** Optional filters of the published schedule; each is a UUID when present. */
+export function parsePublishedFilters(query: Record<string, unknown>) {
+  const out: Record<string, string> = {};
+  for (const key of ["groupId", "teacherId", "spaceId", "shiftId", "programId"]) {
+    if (query[key] === undefined) continue;
+    out[key] = parseInstitutionId(query[key]);
+  }
+  return out;
+}
+

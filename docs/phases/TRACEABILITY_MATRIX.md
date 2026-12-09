@@ -87,3 +87,15 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | BR-11 reglas duras no se relajan | el solver nunca coloca fuera de candidatos; pruebas de piso preferido como preferencia | Implementado (candidato) |
 | RF-05 benchmark | `apps/scheduler/benchmark.py`, `FASE_07_PLAN.md` | Medido en sintético; sin SLA |
 
+## Avance F08 (en curso; ver FASE_08_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-06.01 borrador desde un trabajo validado | `create_schedule_version`; `schedule-versions.sql`, HTTP | Implementado (candidato) |
+| RF-06.02, RF-06.03 edición manual validada y concurrencia | `edit_schedule_version` con `expectedRevision`, validador independiente, bitácora; pruebas SQL, HTTP, unitarias, e2e | Implementado (candidato) |
+| RF-06.04 bloqueo de asignaciones | edición `lock`; una asignación bloqueada no se mueve ni se elimina (BR-09) | Implementado (candidato) |
+| RF-06.05 comparar versiones | `compare_schedule_versions`; la regeneración parcial queda diferida | Parcial (comparación); regeneración diferida |
+| RF-07.01, RF-07.02 publicación y consulta | `publish_schedule_version`, `read_published_schedule` (filtros grupo/docente/espacio/turno/carrera); solo la versión publicada | Implementado (candidato) |
+| BR-12 mismo validador | el API valida con `/v1/validate` antes de persistir | Implementado (candidato) |
+| BR-13, BR-22 publicación nunca parcial | la base recuenta asignaciones = Σ sesiones/semana, exige snapshot sin pendientes y sin instantánea más nueva | Implementado (candidato) |
+| BR-14 inmutabilidad | disparadores en versiones publicadas/reemplazadas; un cambio bifurca | Implementado (candidato) |

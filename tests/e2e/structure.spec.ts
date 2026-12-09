@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -738,4 +738,61 @@ test("the schedule generation screen separates job, solver and completeness stat
   await page.getByRole("button", { name: `Cancelar trabajo ${runningId}` }).click();
   await expect.poll(() => calls.some((call) => call.path.endsWith("/cancellation"))).toBe(true);
   await expect(list).not.toContainText("en ejecución");
+});
+
+test("schedule versions: drafts come from a valid job, edits are validated, publication is never partial and viewers only see the published one", async ({ page }) => {
+  const periodId = id(190), jobId = id(191), draftId = id(192), pubId = id(193), b1 = "b1", b2 = "b2";
+  const row = { requirementId: "g1:s1", occurrence: 0, blockIds: [b1], spaceId: id(194), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(195), groupIds: [id(196)] };
+  const detail = { id: draftId, name: "Borrador 1", status: "draft", revision: 3, parentId: null, assignments: 1, stale: false, validation: null, createdAt: "2027-01-02T10:00:00Z", publishedAt: null, assignmentList: [row],
+    blocks: [{ id: b1, shiftId: id(197), weekday: 1, start: 420, end: 470 }, { id: b2, shiftId: id(197), weekday: 1, start: 470, end: 520 }], spaces: [{ id: id(194), code: "A-101", kind: "classroom" }], changes: [] };
+  const list = [{ ...detail, assignmentList: undefined }, { id: pubId, name: "Oficial", status: "published", revision: 1, parentId: null, assignments: 1, stale: false, validation: null, createdAt: "2027-01-01T10:00:00Z", publishedAt: "2027-01-01T11:00:00Z" }];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }] } });
+    if (request.path.endsWith("/versions") && request.method === "GET") return json(route, 200, { versions: list });
+    if (request.path.endsWith("/jobs") && request.method === "GET") return json(route, 200, { jobs: [{ id: jobId, jobStatus: "completed", stale: false, createdAt: "2027-01-02T09:00:00Z", completeness: "complete" }] });
+    if (request.path.endsWith(`/jobs/${jobId}/versions`)) return json(route, 201, { id: draftId });
+    if (request.path.endsWith(`/versions/${draftId}`)) return json(route, 200, { version: detail });
+    if (request.path.endsWith(`/versions/${draftId}/edits`)) {
+      const edit = (request.body as { edits: Array<{ op: string }> }).edits[0];
+      return edit.op === "move" ? json(route, 422, { valid: false, violations: [{ code: "teacher_unavailable" }] }) : json(route, 201, { id: draftId });
+    }
+    if (request.path.endsWith(`/versions/${draftId}/publication`)) return json(route, 422, { valid: true, complete: false, placed: 1, expected: 2, violations: [] });
+    if (request.path.includes("/published")) return json(route, 200, { published: { id: pubId, name: "Oficial", publishedAt: "2027-01-01T11:00:00Z", assignments: [row] } });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/versiones");
+  await expect(page.getByRole("list", { name: "Versiones" })).toContainText("Borrador 1 · borrador · revisión 3");
+  await page.getByRole("combobox", { name: "Trabajo" }).selectOption(jobId);
+  await page.getByRole("textbox", { name: "Nombre" }).fill("Borrador 1");
+  await page.getByRole("button", { name: "Crear borrador" }).click();
+  await expect.poll(() => calls.some((call) => call.method === "POST" && call.path.endsWith(`/jobs/${jobId}/versions`))).toBe(true);
+  expect(calls.find((call) => call.path.endsWith(`/jobs/${jobId}/versions`))?.body).toEqual({ name: "Borrador 1" });
+  await page.getByRole("button", { name: "Abrir Borrador 1" }).click();
+  await expect(page.getByRole("list", { name: "Sesiones colocadas" })).toContainText("Lun 07:00–07:50 · Matemáticas");
+  await page.getByRole("button", { name: /^Mover Matemáticas/ }).click();
+  await page.getByRole("button", { name: "Aplicar movimiento" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("el docente no está disponible");
+  await page.getByRole("button", { name: "Publicar" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("incompleto");
+  await page.getByRole("button", { name: /^Bloquear Matemáticas/ }).click();
+  await expect.poll(() => calls.some((call) => (call.body as { edits?: Array<{ op: string }> } | undefined)?.edits?.[0]?.op === "lock")).toBe(true);
+  const lock = calls.find((call) => (call.body as { edits?: Array<{ op: string }> } | undefined)?.edits?.[0]?.op === "lock");
+  expect(lock?.body).toMatchObject({ expectedRevision: 3 });
+  expect(lock?.key).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(page.getByRole("list", { name: "Horario publicado" })).toContainText("Matemáticas");
+});
+
+test("a viewer without edit permission is shown only the published schedule", async ({ page }) => {
+  const viewer = { institutions: [{ ...scope.institutions[0], canSchedule: false, canPublish: false }] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, viewer);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: id(200), code: "2027-A", name: "A" }] } });
+    if (request.path.includes("/published")) return json(route, 200, { published: null });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/versiones");
+  await expect(page.getByText("Este periodo aún no tiene un horario publicado")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crear borrador" })).toHaveCount(0);
+  expect(calls.some((call) => call.path.endsWith("/versions") || call.path.endsWith("/jobs"))).toBe(false);
 });
