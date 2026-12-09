@@ -61,4 +61,5 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 |-----------|-----------|--------|
 | RF-02.01/.02, BR-02, BR-03 (periodos, materias, docentes) | migración `20261209120000_academic_planning_catalogs`, `tests/integration/academic-planning.sql`, HTTP, e2e `/configuracion/planificacion` | Rebanada 1 hecha; decisiones candidatas sin aprobar |
 | RF-02.03/.04 (grupos, currículo), BR-02, BR-03 | migración `20261209130000_academic_groups_curriculum`, `academic-groups-curriculum.sql`, HTTP, e2e `/configuracion/grupos` y `/configuracion/curriculo` | Rebanada 2 hecha; decisiones candidatas sin aprobar |
-| RF-03.01–.05, BR-04/05/06/21 | — | Pendiente (rebanadas 3–5, ver `FASE_05_PLAN.md`) |
+| RF-03.01, RF-03.04, BR-21 (asignación y sesión conjunta explícita) | migración `20261209140000_teaching_assignments_joint_sessions`, `teaching-assignments.sql`, HTTP, e2e `/configuracion/asignaciones` | Rebanada 3 hecha; decisiones candidatas sin aprobar |
+| RF-03.02, RF-03.03, RF-03.05, BR-04/05/06 | — | Pendiente (rebanadas 4–5, ver `FASE_05_PLAN.md`) |

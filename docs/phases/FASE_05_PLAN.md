@@ -10,7 +10,7 @@ Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `
 |---|----------|--------|
 | 1 | Periodos, materias y docentes: crear, editar, baja/alta, transición de estado del periodo; API, pantalla `/configuracion/planificacion`, pruebas | **Hecha** (migración `20261209120000_academic_planning_catalogs`) |
 | 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración); pantallas `/configuracion/grupos` y `/configuracion/curriculo` | **Hecha** (migración `20261209130000_academic_groups_curriculum`) |
-| 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21) | Pendiente |
+| 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21); pantalla `/configuracion/asignaciones` | **Hecha** (migración `20261209140000_teaching_assignments_joint_sessions`) |
 | 4 | Disponibilidad docente recurrente y excepciones (RF-03.02) | Pendiente |
 | 5 | Bloques consecutivos y reglas de carga (RF-03.03, RF-03.05) | Pendiente |
 
@@ -32,3 +32,11 @@ Decisiones **candidatas** (sin aprobar): los grupos se administran con `academic
 - Las rutas nuevas van bajo `…/academic/planning/campuses/{campus}/groups` y `…/academic/planning/curriculum` (contrato OpenAPI actualizado).
 - Pruebas: `academic-groups-curriculum.sql`, HTTP real, unitarias de parsers, e2e de ambas pantallas (API simulada).
 - Pendiente/riesgo: los grupos aún no se vinculan a docentes ni a materias (rebanada 3); no se valida que el currículo cubra un grado antes de generar horarios; sin paginación.
+
+## Rebanada 3
+
+Decisiones **candidatas** (sin aprobar): un docente por grupo y materia (el mismo docente puede atender varios grupos; la no simultaneidad se exigirá al haber sesiones, en rebanadas posteriores y en el solver); la asignación exige grupo, materia y docente activos, entrada de currículo activa del grado del grupo y periodo no archivado; una sesión conjunta vincula 2–20 grupos del mismo campus y periodo que ya comparten materia y docente por asignación, cada grupo-materia está en una sola sesión conjunta activa, el currículo común nunca vincula grupos (BR-21) y se informa la capacidad conjunta (suma de tamaños) para verificarla contra espacios en F06; un miembro de una sesión conjunta no cambia de docente ni se desactiva mientras exista el vínculo (y el historial conserva el docente).
+
+- Migración: tablas `teaching_assignments`, `joint_sessions`, `joint_session_members` (RLS forzada, claves compuestas: el miembro repite materia y docente y la base de datos rechaza un grupo cuya asignación difiera), funciones `set_teaching_assignment`, `set_assignment_active`, `create_joint_session`, `set_joint_session_active`, `read_teaching_plan`.
+- Pruebas: `teaching-assignments.sql` (incluye inserción directa que viola la FK compuesta), HTTP real, unitarias de parsers, e2e de la pantalla.
+- Pendiente/riesgo: la capacidad conjunta se informa pero aún no se compara con ningún espacio; no hay edición del vínculo (se desactiva y se crea otro); sin paginación.

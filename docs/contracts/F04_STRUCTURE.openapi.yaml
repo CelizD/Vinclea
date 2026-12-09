@@ -552,6 +552,54 @@ paths:
       responses:
         "201": { description: "{ id, active }" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/teaching-plan:
+    get:
+      operationId: readTeachingPlan
+      summary: Teaching assignments and joint sessions of one campus (academic-planning:manage plus the campus grant).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { description: "{ plan: { assignments: [{ id, periodId, groupId, subjectId, teacherId, active }], jointSessions: [{ id, periodId, subjectId, teacherId, code, active, groupIds, totalSize }] } }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/assignments:
+    post:
+      operationId: setTeachingAssignment
+      summary: Assign (or reassign) the teacher of a subject in a group { groupId, subjectId, teacherId }. The subject must be in the active curriculum of the group's grade (409 otherwise), the period not ARCHIVED; reassigning a member of a joint session is 409.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: The assignment. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/assignments/{assignmentId}/activation:
+    post:
+      operationId: setAssignmentActive
+      summary: Deactivate or reactivate an assignment; 409 for a joint-session member or an archived period.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: assignmentId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: "{ id, active }" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/joint-sessions:
+    post:
+      operationId: createJointSession
+      summary: Link 2 to 20 groups into one explicit joint session { periodId, subjectId, teacherId, code, groupIds }. Every group needs an active assignment of that subject to that teacher in the campus and period (404 otherwise); a group can be in one active joint session (409). The response reports totalSize, the joint capacity to check against rooms later.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: The joint session. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/joint-sessions/{jointId}/activation:
+    post:
+      operationId: setJointSessionActive
+      summary: Deactivate or reactivate a joint session (members follow); reactivation needs active assignments and free groups (409).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: jointId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: "{ id, active }" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 components:
   securitySchemes:
     BrowserSession:
