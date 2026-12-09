@@ -87,7 +87,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | BR-11 reglas duras no se relajan | el solver nunca coloca fuera de candidatos; pruebas de piso preferido como preferencia | Implementado (candidato) |
 | RF-05 benchmark | `apps/scheduler/benchmark.py`, `FASE_07_PLAN.md` | Medido en sintético; sin SLA |
 
-## Avance F08 (en curso; ver FASE_08_PLAN.md)
+## Avance F08 (fase cerrada con alcance diferido; ver FASE_08_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|

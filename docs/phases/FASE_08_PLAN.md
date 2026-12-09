@@ -1,6 +1,6 @@
 # FASE 08 — Programación y publicación (plan)
 
-Issue de seguimiento: #9. Alcance: RF-06.01 a RF-06.05 (RF-06.05 solo comparación de versiones; la regeneración parcial queda diferida), RF-07.01 y RF-07.02 (el portal RF-07.03 es de F10); BR-09, BR-12, BR-13, BR-14, BR-22, BR-23. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). Depende de F07 (instantáneas, trabajos, validador).
+Issue de seguimiento: #9. Alcance: RF-06.01 a RF-06.05 (RF-06.05 solo comparación de versiones; la regeneración parcial queda diferida), RF-07.01 y RF-07.02 (el portal RF-07.03 es de F10); BR-09, BR-12, BR-13, BR-14, BR-22, BR-23. Estado: **cerrada por instrucción expresa del propietario (2026-12-09)** con alcance diferido (ver `FASE_08_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar y las especificaciones F00 son borradores. Depende de F07 (instantáneas, trabajos, validador).
 
 ## Reglas que no se negocian
 - La edición manual usa **el mismo validador** que el motor (BR-12): se valida antes de persistir y el rechazo se explica con sus causas.
@@ -34,7 +34,7 @@ Cada rebanada incluye migración o módulo reproducible, pruebas positivas y neg
 Importación, PDF/Excel y reportes (F09), portales de alumno y docente (F10), regeneración parcial.
 
 ## Estado de la fase
-Las cinco rebanadas están implementadas y verificadas localmente (suite SQL `schedule-versions.sql`, prueba HTTP, pruebas unitarias, pytest, e2e simulado). La fase **no está cerrada** y las decisiones candidatas siguen sin aprobar.
+Las cinco rebanadas están implementadas y verificadas localmente (suite SQL `schedule-versions.sql`, prueba HTTP, pruebas unitarias, pytest, e2e simulado). La fase fue cerrada formalmente (ver `FASE_08_ACCEPTANCE.md`); el cierre no aprueba las decisiones candidatas.
 
 ## Riesgos y pendientes
 - Publicar depende de que el servicio de horarios esté disponible para validar (503 si no); no hay validación diferida.
