@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
-  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -151,5 +151,10 @@ describe("F04 structure input", () => {
       { ...replace, windows: [{ start: "10:00", end: "08:00" }] }, { ...replace, windows: [{ start: "08:00" }] }, { ...replace, windows: "x" }, { ...replace, extra: 1 },
       { ...replace, windows: Array.from({ length: 21 }, () => ({ start: "08:00", end: "09:00" })) }, { ...replace, windows: [{ start: "08:00", end: "09:00", x: 1 }] }])
       expect(() => parseTeacherException(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses consecutive blocks between 1 and 3", () => {
+    for (const blocks of [1, 2, 3]) expect(parseCurriculumBlocks({ blocks })).toEqual({ blocks });
+    for (const bad of [{ blocks: 0 }, { blocks: 4 }, { blocks: 1.5 }, { blocks: "2" }, { blocks: 2, x: 1 }, {}, null, []]) expect(() => parseCurriculumBlocks(bad)).toThrow(PlatformInputError);
   });
 });

@@ -638,6 +638,29 @@ paths:
         "201": { description: "{ kind, id, active }" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/curriculum/{entryId}/blocks:
+    post:
+      operationId: setCurriculumBlocks
+      summary: Set how many back-to-back blocks one session of a curriculum entry needs { blocks 1..3 }.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: "{ id, consecutiveBlocks }" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/requirements/{periodId}:
+    get:
+      operationId: readSessionRequirements
+      summary: Weekly session requirements of a campus and period derived from groups, curriculum, assignments and joint sessions, with an honest readiness report. It never generates or publishes a schedule.
+      description: >
+        `requirements` has one entry per group-subject, or one per joint session (occupants add up, groups are not duplicated).
+        `issues` lists unassigned, teacher_without_availability, insufficient_availability and joint_curriculum_mismatch;
+        `ready` is true only with requirements and no issues.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: periodId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { description: "{ readiness: { ready, requirements: [{ kind, jointSessionId, subjectId, teacherId, groupIds, occupants, sessionsPerWeek, minutesPerBlock, consecutiveBlocks, minutesPerSession, weeklyMinutes }], issues: [{ type, ... }] } }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

@@ -279,6 +279,17 @@ export async function readTeacherAvailability(client: PrismaClient, digest: stri
   return rows[0]?.result;
 }
 
+// F05 slice 5: consecutive blocks and derived session requirements with honest readiness issues.
+export async function setCurriculumBlocks(client: PrismaClient, digest: string, tenantId: string, entryId: string, blocks: number, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; entry?: Prisma.JsonValue } }>>`SELECT public.set_curriculum_blocks(${digest}, ${tenantId}::uuid, ${entryId}::uuid, ${blocks}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSessionRequirements(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; readiness?: Prisma.JsonValue } }>>`SELECT public.read_session_requirements(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;

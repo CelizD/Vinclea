@@ -205,3 +205,8 @@ export function parseTeacherException(body: unknown) {
   if ((kind === "UNAVAILABLE") !== (windows.length === 0)) fail("windows");
   return { date: isoDate(input.date, "date"), kind, reason: boundedText(input.reason, "reason", 200).trim(), windows };
 }
+
+export function parseCurriculumBlocks(body: unknown) {
+  const input = record(body, ["blocks"]);
+  return { blocks: boundedInteger(input.blocks, "blocks", 1, 3) };
+}

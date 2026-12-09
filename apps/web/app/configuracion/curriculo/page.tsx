@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { ActivationToggle } from "@/components/structure/activation-toggle";
+import { BlocksControl } from "@/components/structure/blocks-control";
 import { CreateForm, type Values } from "@/components/structure/create-form";
 import { StructureFailure } from "@/components/structure/notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useResource, type ScopeInstitution } from "@/lib/structure-api";
 
 type Item = { id: string; code: string; name: string; active: boolean };
-type Entry = { id: string; gradeId: string; subjectId: string; sessionsPerWeek: number; sessionMinutes: number; active: boolean };
+type Entry = { id: string; gradeId: string; subjectId: string; sessionsPerWeek: number; sessionMinutes: number; consecutiveBlocks: number; active: boolean };
 const bounded = (text: unknown, min: number, max: number) => (typeof text === "string" && /^[0-9]+$/.test(text) && Number(text) >= min && Number(text) <= max ? Number(text) : null);
 
 export default function CurriculumPage() {
@@ -53,7 +54,8 @@ export default function CurriculumPage() {
                     const grade = grades.find((item) => item.id === entry.gradeId);
                     const subject = subjects.find((item) => item.id === entry.subjectId);
                     return (
-                      <li key={entry.id} className={entry.active ? "" : "opacity-60"}><strong>{grade?.code ?? "grado"}</strong> · {subject ? `${subject.code} — ${subject.name}` : "materia"} · {entry.sessionsPerWeek} sesiones por semana de {entry.sessionMinutes} min{entry.active ? "" : " (inactivo)"}
+                      <li key={entry.id} className={entry.active ? "" : "opacity-60"}><strong>{grade?.code ?? "grado"}</strong> · {subject ? `${subject.code} — ${subject.name}` : "materia"} · {entry.sessionsPerWeek} sesiones por semana de {entry.sessionMinutes} min × {entry.consecutiveBlocks} {entry.consecutiveBlocks === 1 ? "bloque" : "bloques seguidos"}{entry.active ? "" : " (inactivo)"}
+                        <BlocksControl path={`${base}/${entry.id}/blocks`} blocks={entry.consecutiveBlocks} name={`${grade?.code ?? ""} ${subject?.code ?? ""}`} onDone={curriculum.reload} />
                         <ActivationToggle path={`${base}/${entry.id}/activation`} active={entry.active} name={`currículo ${grade?.code ?? ""} ${subject?.code ?? ""}`} onDone={curriculum.reload} />
                       </li>
                     );

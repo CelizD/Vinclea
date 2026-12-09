@@ -427,7 +427,7 @@ test("curriculum sets sessions per week and minutes per grade and subject", asyn
   const calls = await mockApi(page, (request, route) => {
     if (request.path === "me/structure-scope") return json(route, 200, scope);
     if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
-    if (request.method === "GET") return json(route, 200, { curriculum: [{ id: id(92), gradeId: id(82), subjectId: id(90), sessionsPerWeek: 4, sessionMinutes: 50, active: true }] });
+    if (request.method === "GET") return json(route, 200, { curriculum: [{ id: id(92), gradeId: id(82), subjectId: id(90), sessionsPerWeek: 4, sessionMinutes: 50, consecutiveBlocks: 1, active: true }] });
     return json(route, 201, {});
   });
   await page.goto("/configuracion/curriculo");
@@ -445,6 +445,11 @@ test("curriculum sets sessions per week and minutes per grade and subject", asyn
   await form.getByRole("button", { name: "Crear" }).click();
   await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
   expect(calls.find((call) => call.method === "POST")?.body).toEqual({ gradeId: id(82), subjectId: id(90), sessionsPerWeek: 5, sessionMinutes: 45 });
+  await page.getByLabel("Bloques consecutivos de G1 MAT").selectOption("3");
+  await page.getByRole("button", { name: "Guardar bloques de G1 MAT" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/blocks")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/blocks"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/blocks`);
+  expect(calls.find((call) => call.path.endsWith("/blocks"))?.body).toEqual({ blocks: 3 });
   await page.getByRole("button", { name: /Desactivar currículo/ }).click();
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
   expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/activation`);
@@ -572,4 +577,37 @@ test("teacher availability: weekly windows, a day off and replacement hours; mis
   await expect(page.getByText("Periodo archivado: la disponibilidad no se edita.")).toBeVisible();
   await expect(page.getByRole("form", { name: "Agregar horario semanal" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Desactivar/ })).toHaveCount(0);
+});
+
+test("the readiness report lists what is missing instead of hiding it", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(150), code: "2027-A", name: "A", status: "ACTIVE" }],
+    subjects: [{ id: id(151), code: "MAT", name: "Mate", active: true }],
+    teachers: [{ id: id(152), code: "D1", name: "Docente 1", active: true }], grades: [],
+  };
+  const groups = [{ id: id(153), periodId: id(150), code: "1A", size: 20, active: true }, { id: id(154), periodId: id(150), code: "1B", size: 25, active: true }];
+  let ready = false;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.includes("/requirements/")) {
+      const requirement = { kind: "joint", subjectId: id(151), teacherId: id(152), groupIds: [id(153), id(154)], occupants: 45, sessionsPerWeek: 2, minutesPerBlock: 45, consecutiveBlocks: 2, minutesPerSession: 90, weeklyMinutes: 180 };
+      const issues = ready ? [] : [{ type: "unassigned", groupId: id(154), subjectId: id(151) }, { type: "teacher_without_availability", teacherId: id(152) }, { type: "insufficient_availability", teacherId: id(152), requiredMinutes: 460, availableMinutes: 240 }];
+      return json(route, 200, { readiness: { ready, requirements: [requirement], issues } });
+    }
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/preparacion");
+  await expect(page.getByText("No está lista: hay pendientes.")).toBeVisible();
+  const issues = page.getByRole("list", { name: "Pendientes" });
+  await expect(issues).toContainText("El grupo 1B no tiene docente asignado para MAT.");
+  await expect(issues).toContainText("El docente D1 no tiene disponibilidad declarada en este periodo.");
+  await expect(issues).toContainText("tiene 240 min semanales disponibles y necesita 460");
+  await expect(page.getByRole("list", { name: "Sesiones requeridas" })).toContainText("Conjunta · MAT · docente D1 · grupos 1A, 1B · 45 ocupantes · 2 sesiones de 90 min (2 bloques seguidos de 45) = 180 min por semana");
+  expect(calls.find((call) => call.path.includes("/requirements/"))?.path).toBe(`institutions/${id(1)}/academic/planning/campuses/${id(2)}/requirements/${id(150)}`);
+  ready = true;
+  await page.reload();
+  await expect(page.getByText("Lista para generar horarios: no hay pendientes.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Pendientes" })).toHaveCount(0);
 });

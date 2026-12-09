@@ -12,7 +12,7 @@ Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `
 | 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración); pantallas `/configuracion/grupos` y `/configuracion/curriculo` | **Hecha** (migración `20261209130000_academic_groups_curriculum`) |
 | 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21); pantalla `/configuracion/asignaciones` | **Hecha** (migración `20261209140000_teaching_assignments_joint_sessions`) |
 | 4 | Disponibilidad docente recurrente y excepciones (RF-03.02); pantalla `/configuracion/disponibilidad` | **Hecha** (migración `20261209150000_teacher_availability`) |
-| 5 | Bloques consecutivos y reglas de carga (RF-03.03, RF-03.05) | Pendiente |
+| 5 | Bloques consecutivos, requisitos de sesión derivados e informe de preparación (RF-03.03, BR-04/05/06, BR-21); pantalla `/configuracion/preparacion` | **Hecha** (migración `20261209160000_session_requirements`). RF-03.05 (asignación automática) **no implementada**: es candidata pendiente de aprobación |
 
 ## Rebanada 1
 
@@ -48,3 +48,17 @@ Decisiones **candidatas** (sin aprobar): la disponibilidad se declara por docent
 - Migración: tablas `teacher_availability_windows` (exclusión por traslape solo entre activas), `teacher_availability_exceptions` (única activa por fecha), `teacher_exception_windows`; funciones `add_teacher_window`, `add_teacher_exception`, `set_teacher_availability_active`, `read_teacher_availability` y el ayudante interno `teacher_is_available` (sin permiso para la API; lo usarán el validador y el solver).
 - Pruebas: `teacher-availability.sql` (incluye el ayudante: dentro, fuera, hueco entre ventanas, día de excepción, reemplazo, docente sin datos, otro tenant), HTTP real, unitarias de parsers y e2e de la pantalla.
 - Pendiente/riesgo: el ayudante aún no se invoca desde ninguna sesión (no existen sesiones hasta el solver/validador); la zona horaria de la institución se aplica al interpretar las horas fuera de esta capa; sin paginación.
+
+## Rebanada 5
+
+Decisiones **candidatas** (sin aprobar): bloques consecutivos por entrada de currículo de 1 a 3 (una sesión de N bloques exige N bloques seguidos sin interrupciones incompatibles; duración = bloques × minutos por bloque); un requisito de sesión semanal por grupo-materia, o uno por sesión conjunta (los ocupantes se suman y los grupos no se duplican, BR-04/BR-21); el informe de preparación **lista pendientes en lugar de ocultarlos**: `unassigned`, `teacher_without_availability`, `insufficient_availability` (minutos semanales disponibles menores que los requeridos) y `joint_curriculum_mismatch`; solo está «lista» si hay requisitos y ningún pendiente. Si los turnos de un campus pueden alojar una sesión de N bloques seguidos lo decidirán el validador y el solver, no esta capa.
+
+- RF-03.05 (asignación automática de docentes) sigue **sin implementar**: la especificación la marca candidata y no sustituye la asignación previa.
+- Migración: `consecutive_blocks` en `curriculum_entries`, funciones `set_curriculum_blocks` y `read_session_requirements` (más el ayudante interno `session_requirement_rows`, sin permiso para la API); la lectura del currículo informa los bloques.
+- API: `POST …/curriculum/{entry}/blocks` y `GET …/campuses/{campus}/requirements/{period}`; las lecturas ahora responden 404 cuando el periodo no existe.
+- Pruebas: `session-requirements.sql`, HTTP real, unitarias, e2e (API simulada) de currículo y preparación, y e2e **real** (`tests/e2e-real/planning.real.spec.ts`) del flujo de periodos, materias y docentes contra la API y la base reales.
+- Pendiente/riesgo: el informe no considera la no simultaneidad (no hay sesiones aún) ni espacios (F06); sin paginación.
+
+## Estado de la fase
+
+Las cinco rebanadas están implementadas y probadas; la fase **sigue abierta**. Faltan, fuera de este plan: aprobación de todas las decisiones candidatas por el propietario, la asignación automática de docentes (RF-03.05, candidata), la edición de grupos entre periodos (copiar/avanzar un periodo), la paginación de lecturas y los permisos para roles distintos de `institution-admin`. Evidencias en `FASE_05_ACCEPTANCE.md`.

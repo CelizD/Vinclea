@@ -850,6 +850,23 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal(teachingPlan.plan.jointSessions[0].totalSize, 42);
       assert.equal((await readPlan("")).status, 401);
       assert.equal((await get(`/institutions/${fixture(2)}${planPath}/campuses/${fixture(5)}/teaching-plan`)).status, 403);
+      // F05 slice 5: consecutive blocks and session requirements (readiness report).
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 2 }, "sr-1")).status, 201);
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 4 }, "sr-2")).status, 422);
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 2, x: 1 }, "sr-2")).status, 422);
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 3 }, "sr-1")).status, 409);
+      assert.equal((await send(`${curriculumPath}/${fixture(999)}/blocks`, { blocks: 2 }, "sr-3")).status, 404);
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 2 }, "sr-4", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(`${curriculumPath}/${entry.id}/blocks`, { blocks: 2 }, "sr-4", { tenant: 3 })).status, 403);
+      const requirementsPath = `/institutions/${fixture(2)}${planBase}/requirements/${periodB.id}`;
+      const readiness = await (await get(requirementsPath)).json();
+      assert.equal(readiness.readiness.ready, false);
+      assert.ok(readiness.readiness.requirements.some((item) => item.kind === "joint" && item.occupants === 42 && item.groupIds.length === 2));
+      assert.ok(readiness.readiness.issues.some((item) => item.type === "teacher_without_availability" && item.teacherId === teacherA.id));
+      assert.equal((await get(requirementsPath, "")).status, 401);
+      assert.equal((await get(`/institutions/${fixture(2)}${planPath}/campuses/${fixture(5)}/requirements/${periodB.id}`)).status, 403);
+      assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/${fixture(999)}`)).status, 404);
+      assert.equal((await get(`/institutions/${fixture(2)}${planBase}/requirements/x`)).status, 422);
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);
