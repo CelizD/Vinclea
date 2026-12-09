@@ -142,3 +142,24 @@ export async function createCampusFloor(client: PrismaClient, digest: string, te
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; floor?: Prisma.JsonValue } }>>`SELECT public.create_campus_floor(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${buildingId}::uuid, ${input.level}::integer, ${input.label}, ${input.accessible}::boolean, ${requestKey}) AS result`;
   return rows[0]?.result;
 }
+
+// F04: academic structure operations (levels, programs, grades, campus units).
+export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicProgram(client: PrismaClient, digest: string, tenantId: string, levelId: string, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; program?: Prisma.JsonValue } }>>`SELECT public.create_academic_program(${digest}, ${tenantId}::uuid, ${levelId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicGrade(client: PrismaClient, digest: string, tenantId: string, levelId: string, programId: string | null, input: { code: string; name: string; position: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; grade?: Prisma.JsonValue } }>>`SELECT public.create_academic_grade(${digest}, ${tenantId}::uuid, ${levelId}::uuid, ${programId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createAcademicUnit(client: PrismaClient, digest: string, tenantId: string, campusId: string, parentId: string | null, input: { code: string; name: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; unit?: Prisma.JsonValue } }>>`SELECT public.create_academic_unit(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${parentId}::uuid, ${input.code}, ${input.name}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}

@@ -8,7 +8,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 |---|----------|--------|
 | 1 | Esquema SQL: niveles, programas opcionales, grados, unidades académicas jerárquicas, turnos, bloques semanales, excepciones fechadas, funciones de calendario efectivo y fecha local | **Hecha** (migración `20261209010000_institution_calendar_structure`, prueba `tests/integration/institution-calendar-structure.sql`, en CI) |
 | 2 | Operaciones de servidor para edificios y pisos (`create_campus_building`, `create_campus_floor`): sesión, membresía activa, permiso `structure:manage`, concesión de campus, MFA, idempotencia | **Hecha** (migración `20261209020000_campus_structure_operations`, prueba `campus-structure-operations.sql`, wrappers en `@vinclea/database`). Pendiente: crear campus, editar/desactivar, auditoría de denegaciones |
-| 3 | Operaciones de servidor para niveles/grados/programas y unidades académicas | Pendiente |
+| 3 | Operaciones de servidor para niveles, programas, grados y unidades académicas (`create_academic_level/program/grade/unit`) | **Hecha** (migración `20261209030000_academic_structure_operations`, prueba `academic-structure-operations.sql`, wrappers). Pendiente: editar/desactivar |
 | 4 | Operaciones de servidor para turnos, bloques y excepciones | Pendiente |
 | 5 | API HTTP + contrato OpenAPI F04 | Pendiente |
 | 6 | Pantallas web de configuración institucional + e2e | Pendiente |
@@ -39,6 +39,13 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Repetir la misma llave con los mismos datos devuelve el resultado original; con datos o tipo de operación distintos responde `conflict`.
 - Candidatas (no aprobadas): permiso `structure:manage` (ningún rol lo recibe automáticamente; asignarlo a `institution-admin` en el alta requiere decisión del propietario); rango de piso -10..200; códigos ≤ 40 y nombres ≤ 200 caracteres.
 - Crear campus requiere definir quién tiene autoridad a nivel institución (hoy las concesiones son por campus) y el límite de campus del plan (`resolve_tenant_entitlement`); queda pendiente.
+
+## Rebanada 3: notas
+
+- Nivel, programa y grado son del catálogo de la institución y usan el permiso independiente `academic-catalog:manage` sin concesión de campus; las unidades académicas son de campus y usan `structure:manage` más la concesión (candidatas, no aprobadas; ningún rol los recibe automáticamente).
+- Un grado solo acepta un programa de su mismo nivel y una unidad solo un padre de su mismo campus (`not_found` si no existe en ese alcance). Los ciclos son imposibles al crear y el trigger de la rebanada 1 los rechaza al reubicar.
+- Límites candidatos: posición 0..1000, códigos ≤ 40, nombres ≤ 200.
+- Reutiliza autorización, bloqueo por llave e idempotencia comunes (`structure_begin`), con la misma tabla `structure_operations`.
 
 ## Riesgos y pendientes
 
