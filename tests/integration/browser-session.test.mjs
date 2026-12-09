@@ -1181,6 +1181,41 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await publishedRead(`?groupId=x`)).status, 422);
       assert.equal((await publishedRead("", "")).status, 401);
       assert.equal((await get(`/institutions/${fixture(3)}${schedBase}/periods/${periodC.id}/published`)).status, 403);
+      // F09: exports render the same authorized query; the format is explicit and nothing leaves without permission.
+      {
+        const exportOf = (kind, query = "", session = elevatedCookie, tenant = 2, period = periodC.id) => get(`/institutions/${fixture(tenant)}${schedBase}/periods/${period}/${kind}${query}`, session);
+        for (const [format, type, magic] of [["csv", "text/csv; charset=utf-8", "\uFEFF"], ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "PK"], ["pdf", "application/pdf", "%PDF-"]]) {
+          const response = await exportOf("published/export", `?format=${format}`);
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("content-type"), type);
+          assert.equal(response.headers.get("content-disposition"), `attachment; filename="horario-publicado.${format}"`);
+          assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+          const body = Buffer.from(await response.arrayBuffer());
+          assert.ok(body.toString(format === "csv" ? "utf8" : "latin1").startsWith(magic), `${format} signature`);
+        }
+        const csvAll = await (await exportOf("published/export", "?format=csv")).text();
+        assert.ok(csvAll.includes(`Sesiones: ${sessionsC}`) && csvAll.includes("Versión: Propuesta 1") && csvAll.includes("Filtros: ninguno"));
+        const csvGroup = await (await exportOf("published/export", `?format=csv&groupId=${groupZ.id}`)).text();
+        assert.ok(csvGroup.includes("Filtros: Grupo: Z1") && csvGroup.includes(`Sesiones: ${sessionsC}`));
+        assert.ok((await (await exportOf("published/export", `?format=csv&groupId=${fixture(999)}`)).text()).includes("Sesiones: 0"));
+        for (const bad of ["", "?format=docx", "?format=csv&groupId=x", "?format=CSV"]) assert.equal((await exportOf("published/export", bad)).status, 422);
+        assert.equal((await exportOf("published/export", "?format=csv", "")).status, 401);
+        assert.equal((await exportOf("published/export", "?format=csv", elevatedCookie, 3)).status, 403);
+        assert.equal((await exportOf("published/export", "?format=csv", elevatedCookie, 2, fixture(998))).status, 404);
+        const occupancy = (await (await exportOf("space-occupancy")).json()).occupancy;
+        assert.equal(occupancy.totalSessions, sessionsC);
+        assert.equal(occupancy.assignmentsInVersion, sessionsC);
+        assert.equal(occupancy.spaces.reduce((sum, item) => sum + item.sessions, 0), sessionsC);
+        const csvSpaces = await (await exportOf("space-occupancy/export", "?format=csv")).text();
+        assert.ok(csvSpaces.includes(`Total de sesiones: ${sessionsC} de ${sessionsC} asignaciones de la versión`));
+        assert.equal((await exportOf("space-occupancy/export", "?format=pdf")).status, 200);
+        assert.equal((await exportOf("space-occupancy/export", "")).status, 422);
+        assert.equal((await exportOf("space-occupancy", "", "")).status, 401);
+        assert.equal((await exportOf("space-occupancy", "", elevatedCookie, 3)).status, 403);
+        assert.equal((await (await exportOf("space-occupancy", "", elevatedCookie, 2, fixture(998))).json()).occupancy, null);
+        assert.equal((await exportOf("space-occupancy/export", "?format=csv", elevatedCookie, 2, fixture(998))).status, 404);
+      }
       // A change creates a new draft (fork); publishing it supersedes the previous publication; the two can be compared.
       const forkCreated = await sendV(`versions/${draft.id}/forks`, { name: "Ajuste" }, "f8-f1");
       assert.equal(forkCreated.status, 201);
@@ -1201,6 +1236,90 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 9 }, "f8-d0")).status, 409);
       assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 1 }, "f8-d1")).status, 201);
       assert.equal((await sendV(`versions/${spare.id}/forks`, { name: "X" }, "f8-d2")).status, 409);
+      // F09: catalog import. Preview first, nothing applied before confirmation, atomic batches, errors with row and field.
+      {
+        const imp = (suffix, body, key, opts) => send(`/imports${suffix}`, body, key, opts);
+        const template = await get("/imports/templates/subjects");
+        assert.equal(template.status, 200);
+        const templateBody = (await template.json()).template;
+        assert.equal(templateBody.filename, "plantilla-materias.csv");
+        assert.ok(templateBody.csv.startsWith("codigo,nombre\r\n"));
+        assert.equal((await get("/imports/templates/teachers")).status, 200);
+        assert.equal((await get("/imports/templates/rooms")).status, 422);
+        const workbook = await get("/imports/templates/teachers/xlsx");
+        assert.equal(workbook.status, 200);
+        assert.equal(workbook.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        assert.equal(workbook.headers.get("content-disposition"), 'attachment; filename="plantilla-docentes.xlsx"');
+        assert.equal(Buffer.from(await workbook.arrayBuffer()).subarray(0, 2).toString("latin1"), "PK");
+        assert.equal((await get("/imports/templates/rooms/xlsx")).status, 422);
+        assert.equal((await get("/imports/templates/subjects/xlsx", "")).status, 401);
+        assert.equal((await get("/imports/templates/subjects", "")).status, 401);
+        const csv = "Código,Nombre\nIMP-1,Química\nIMP-2,\"Biología, general\"\nIMP-3,Arte\n";
+        const previewOf = (text, key, opts) => imp("/subjects/previews", { csv: text }, key, opts);
+        // Refusals: shape, file, session, origin, institution.
+        for (const bad of [{}, { csv: "" }, { csv: 5 }, { csv, extra: 1 }]) assert.equal((await imp("/subjects/previews", bad, "f9-bad")).status, 422);
+        assert.equal((await imp("/rooms/previews", { csv }, "f9-bad")).status, 422);
+        assert.equal((await previewOf(csv, "f9-p0", { session: "" })).status, 401);
+        assert.equal((await previewOf(csv, "f9-p0", { origin: "https://evil.invalid" })).status, 403);
+        assert.equal((await previewOf(csv, "f9-p0", { tenant: 3 })).status, 403);
+        const wrongHeader = await previewOf("code,name\nA,B\n", "f9-h");
+        assert.equal(wrongHeader.status, 422);
+        assert.deepEqual(await wrongHeader.json(), { error: "bad_header", row: 1 });
+        const ragged = await previewOf("codigo,nombre\nA,B\nC\n", "f9-r");
+        assert.deepEqual(await ragged.json(), { error: "column_count", row: 3 });
+        const huge = await previewOf("codigo,nombre\n" + "A,".padEnd(600 * 1024, "x"), "f9-big");
+        assert.deepEqual(await huge.json(), { error: "too_large", row: null });
+        assert.equal((await previewOf("codigo,nombre\n" + "A,".padEnd(1100 * 1024, "x"), "f9-huge")).status, 413);
+        // A valid preview applies nothing.
+        const preview = await previewOf(csv, "f9-p1");
+        assert.equal(preview.status, 201);
+        const batch = await preview.json();
+        assert.equal(batch.canConfirm, true);
+        assert.equal(batch.totalRows, 3);
+        const subjectCodes = async () => (await (await get(`/institutions/${fixture(2)}/academic/planning`)).json()).planning.subjects.map((x) => x.code);
+        assert.ok(!(await subjectCodes()).includes("IMP-1"));
+        assert.equal((await previewOf(csv, "f9-p1")).status, 201);
+        assert.equal((await previewOf(csv + "IMP-4,Otra\n", "f9-p1")).status, 409);
+        // A file with errors is stored for reading but cannot be confirmed.
+        const broken = await (await previewOf("codigo,nombre\nIMP-9,Bien\n,Sin código\nIMP-9,Repetido\nMAT-X,\n", "f9-p2")).json();
+        assert.equal(broken.canConfirm, false);
+        assert.deepEqual(broken.errors, [
+          { row: 3, field: "code", code: "required" }, { row: 4, field: "code", code: "duplicate_in_file" }, { row: 5, field: "name", code: "required" },
+        ]);
+        assert.equal((await imp(`/batches/${broken.id}/confirmation`, {}, "f9-c0")).status, 422);
+        // Confirmation: protections, atomic application, replay and no second application.
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c1", { origin: "https://evil.invalid" })).status, 403);
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c1", { tenant: 3 })).status, 403);
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c1", { session: "" })).status, 401);
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, { x: 1 }, "f9-c1")).status, 422);
+        assert.equal((await imp(`/batches/${fixture(999)}/confirmation`, {}, "f9-c1")).status, 404);
+        const confirmed = await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c2");
+        assert.equal(confirmed.status, 201);
+        assert.equal((await confirmed.json()).createdCount, 3);
+        assert.deepEqual((await subjectCodes()).filter((code) => code.startsWith("IMP-")).sort(), ["IMP-1", "IMP-2", "IMP-3"]);
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c2")).status, 201);
+        assert.equal((await imp(`/batches/${batch.id}/confirmation`, {}, "f9-c3")).status, 409);
+        // The same file again is rejected row by row, never duplicated.
+        const again = await (await previewOf(csv, "f9-p3")).json();
+        assert.equal(again.canConfirm, false);
+        assert.equal(again.errors[0].code, "already_exists");
+        // A concurrent change invalidates a pending preview (BR-24).
+        const pending = await (await previewOf("codigo,nombre\nIMP-5,Cinco\nIMP-6,Seis\n", "f9-p4")).json();
+        assert.equal((await send("/academic/planning/subjects", { code: "IMP-LATE", name: "Llegó antes" }, "f9-late")).status, 201);
+        assert.equal((await imp(`/batches/${pending.id}/confirmation`, {}, "f9-c4")).status, 409);
+        assert.ok(!(await subjectCodes()).includes("IMP-5"));
+        // Teachers use the same flow and the history lists totals and errors.
+        const teacherPreview = await (await imp("/teachers/previews", { csv: "codigo,nombre\nIMP-D1,Docente Uno\n" }, "f9-t1")).json();
+        assert.equal((await imp(`/batches/${teacherPreview.id}/confirmation`, {}, "f9-t2")).status, 201);
+        const history = await get(`/institutions/${fixture(2)}/imports/batches`);
+        assert.equal(history.status, 200);
+        const listed = (await history.json()).batches;
+        assert.ok(listed.some((x) => x.id === batch.id && x.status === "applied" && x.createdCount === 3));
+        assert.ok(listed.some((x) => x.id === broken.id && x.errorCount === 3 && x.canConfirm === false));
+        assert.ok(listed.every((x) => !("rows" in x)));
+        assert.equal((await get(`/institutions/${fixture(3)}/imports/batches`)).status, 403);
+        assert.equal((await get(`/institutions/${fixture(2)}/imports/batches`, "")).status, 401);
+      }
       // F05 slice 4: teacher availability (weekly windows and dated exceptions per period).
       const availBase = `${planPath}/teachers/${teacherA.id}/availability/${periodB.id}`;
       const readAvail = (session = elevatedCookie) => get(`/institutions/${fixture(2)}${availBase}`, session);

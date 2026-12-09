@@ -548,3 +548,26 @@ export async function readPublishedSchedule(client: PrismaClient, digest: string
   return rows[0]?.result;
 }
 
+
+// F09: catalog import batches (preview, atomic confirmation, history).
+export async function previewImportBatch(client: PrismaClient, digest: string, tenantId: string, kind: "subject" | "teacher", rows: Array<{ line: number; code: string; name: string }>, requestKey: string) {
+  const payload = JSON.stringify(rows);
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; batch?: Prisma.JsonValue } }>>`SELECT public.preview_import_batch(${digest}, ${tenantId}::uuid, ${kind}, ${payload}::jsonb, ${requestKey}) AS result`;
+  return result[0]?.result;
+}
+
+export async function confirmImportBatch(client: PrismaClient, digest: string, tenantId: string, batchId: string, requestKey: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; batch?: Prisma.JsonValue } }>>`SELECT public.confirm_import_batch(${digest}, ${tenantId}::uuid, ${batchId}::uuid, ${requestKey}) AS result`;
+  return result[0]?.result;
+}
+
+export async function readImportBatches(client: PrismaClient, digest: string, tenantId: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; batches?: Prisma.JsonValue } }>>`SELECT public.read_import_batches(${digest}, ${tenantId}::uuid) AS result`;
+  return result[0]?.result;
+}
+
+// F09 (RF-09.02): occupancy and location of the campus spaces under the published version.
+export async function readSpaceOccupancy(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; occupancy?: Prisma.JsonValue } }>>`SELECT public.read_space_occupancy(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return result[0]?.result;
+}

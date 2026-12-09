@@ -91,6 +91,8 @@ jobs:
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/scheduling-jobs.sql
       - name: Schedule versions SQL suite (F08)
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/schedule-versions.sql
+      - name: Import batches SQL suite (F09)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/import-batches.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build

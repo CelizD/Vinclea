@@ -796,3 +796,101 @@ test("a viewer without edit permission is shown only the published schedule", as
   await expect(page.getByRole("button", { name: "Crear borrador" })).toHaveCount(0);
   expect(calls.some((call) => call.path.endsWith("/versions") || call.path.endsWith("/jobs"))).toBe(false);
 });
+
+test("catalog import: a preview applies nothing, errors name row and field, a retry reuses the key and a stale preview is explained", async ({ page }) => {
+  const batchId = id(210), okId = id(211);
+  const batch = (over: object) => ({ id: batchId, kind: "subject", status: "previewed", totalRows: 3, errorCount: 2, createdCount: 0, canConfirm: false, errors: [{ row: 3, field: "code", code: "required" }, { row: 4, field: "code", code: "already_exists" }], ...over });
+  let previews = 0, confirmations = 0;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/imports/batches") && request.method === "GET") return json(route, 200, { batches: [{ ...batch({ id: id(212), status: "applied", errorCount: 0, errors: [], createdCount: 3 }), createdAt: "2027-01-02T10:00:00Z" }] });
+    if (request.path === "imports/templates/subjects") return json(route, 200, { template: { kind: "subject", filename: "plantilla-materias.csv", csv: "codigo,nombre\r\nMAT,Matemáticas\r\n" } });
+    if (request.path.endsWith("/subjects/previews")) {
+      previews++;
+      const csv = (request.body as { csv: string }).csv;
+      if (csv.startsWith("bad")) return json(route, 422, { error: "bad_header", row: 1 });
+      if (previews === 3) return json(route, 503, {});
+      return json(route, 201, csv.includes("OK-ONLY") ? batch({ id: okId, errorCount: 0, errors: [], canConfirm: true }) : batch({}));
+    }
+    if (request.path.endsWith(`/batches/${okId}/confirmation`)) { confirmations++; return confirmations === 1 ? json(route, 409, {}) : json(route, 201, { id: okId, kind: "subject", status: "applied", totalRows: 3, createdCount: 3 }); }
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/importacion");
+  await expect(page.getByRole("list", { name: "Historial" })).toContainText("Materias · aplicado · 3 filas · 0 errores · 3 creados");
+  await expect(page.getByRole("button", { name: "Previsualizar" })).toBeDisabled();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descargar plantilla" }).click();
+  expect((await download).suggestedFilename()).toBe("plantilla-materias.csv");
+  // A refused file is explained without exposing technical codes.
+  await page.getByLabel("Archivo CSV").setInputFiles({ name: "malo.csv", mimeType: "text/csv", buffer: Buffer.from("bad,header\nA,B\n") });
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("El encabezado debe ser exactamente: codigo,nombre");
+  // A file with errors lists them by row and field and cannot be confirmed.
+  const text = "codigo,nombre\nMAT,Mate\n,Sin código\nHIS,Historia\n";
+  await page.getByLabel("Archivo CSV").setInputFiles({ name: "materias.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  const errors = page.getByRole("list", { name: "Errores del archivo" });
+  await expect(errors).toContainText("Fila 3, campo código: es obligatorio.");
+  await expect(errors).toContainText("Fila 4, campo código: ya existe en el catálogo.");
+  await expect(page.getByRole("button", { name: "Confirmar importación" })).toBeDisabled();
+  // A network failure followed by a retry of the same file reuses the idempotency key.
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("El servicio no está disponible");
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  await expect(errors).toBeVisible();
+  const sent = calls.filter((call) => call.path.endsWith("/subjects/previews"));
+  expect(sent[0].body).toEqual({ csv: "bad,header\nA,B\n" });
+  expect(sent.slice(1, 4).map((call) => call.body)).toEqual([{ csv: text }, { csv: text }, { csv: text }]);
+  expect(sent[1].key).toMatch(/^[0-9a-f-]{36}$/);
+  expect(new Set(sent.slice(1, 4).map((call) => call.key)).size).toBe(1);
+  expect(sent[0].key).not.toBe(sent[1].key);
+  // A clean file confirms; a stale preview is explained and nothing is claimed as applied.
+  await page.getByLabel("Archivo CSV").setInputFiles({ name: "ok.csv", mimeType: "text/csv", buffer: Buffer.from("codigo,nombre\nOK-ONLY,Uno\n") });
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  await expect(page.getByRole("button", { name: "Confirmar importación" })).toBeEnabled();
+  await page.getByRole("button", { name: "Confirmar importación" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("La previsualización ya no es válida");
+  await expect(page.getByText("Importación aplicada")).toHaveCount(0);
+  await page.getByRole("button", { name: "Previsualizar" }).click();
+  await page.getByRole("button", { name: "Confirmar importación" }).click();
+  await expect(page.getByText("Importación aplicada: 3 materias creados.")).toBeVisible();
+  const confirmed = calls.filter((call) => call.path.endsWith("/confirmation"));
+  expect(confirmed).toHaveLength(2);
+  expect(confirmed[0].key).not.toBe(confirmed[1].key);
+  expect(confirmed[0].body).toEqual({});
+});
+
+test("a member without planning permission is offered no import", async ({ page }) => {
+  await mockApi(page, (request, route) => request.path === "me/structure-scope" ? json(route, 200, { institutions: [{ ...scope.institutions[0], canPlan: false }] }) : json(route, 404, {}));
+  await page.goto("/configuracion/importacion");
+  await expect(page.getByText("No tienes permiso de planificación académica")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Previsualizar" })).toHaveCount(0);
+});
+
+test("published schedule and space occupancy offer exports of the same authorized query and printing", async ({ page }) => {
+  const periodId = id(220), row = { requirementId: "g1:s1", occurrence: 0, blockIds: ["b1"], spaceId: id(221), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(222), groupIds: [id(223)] };
+  await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, { institutions: [{ ...scope.institutions[0], canSchedule: false, canPublish: false }] });
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }] } });
+    if (request.path.includes("/space-occupancy")) return json(route, 200, { occupancy: { versionName: "Oficial", publishedAt: "2027-01-01T11:00:00Z", totalSessions: 1, assignmentsInVersion: 1, totalMinutes: 50, spacesWithoutUse: 1,
+      spaces: [{ spaceId: id(221), code: "A-101", name: "Aula 1", kind: "CLASSROOM", capacity: 30, buildingCode: "B1", buildingName: "Uno", floorLevel: 1, sessions: 1, minutes: 50 }] } });
+    if (request.path.includes("/published")) return json(route, 200, { published: { id: id(224), name: "Oficial", publishedAt: "2027-01-01T11:00:00Z", assignments: [row] } });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/versiones");
+  const links = page.getByRole("group", { name: "Exportar horario" });
+  const base = `/api/v1/institutions/${id(1)}/scheduling/campuses/${id(2)}/periods/${periodId}`;
+  await expect(links.getByRole("link", { name: "CSV" })).toHaveAttribute("href", `${base}/published/export?format=csv`);
+  await expect(links.getByRole("link", { name: "Excel" })).toHaveAttribute("href", `${base}/published/export?format=xlsx`);
+  await expect(links.getByRole("link", { name: "PDF" })).toHaveAttribute("href", `${base}/published/export?format=pdf`);
+  await page.getByLabel("Ver por").selectOption("teacherId");
+  await page.getByLabel("Elemento").selectOption(id(222));
+  await expect(links.getByRole("link", { name: "PDF" })).toHaveAttribute("href", `${base}/published/export?format=pdf&teacherId=${id(222)}`);
+  await expect(page.getByRole("list", { name: "Ocupación por espacio" })).toContainText("B1 · piso 1 · A-101 (Aula 1) · 1 sesiones · 0.83 h");
+  await expect(page.getByText("1 de 1 sesiones de la versión están en espacios")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Exportar ocupación" }).getByRole("link", { name: "Excel" })).toHaveAttribute("href", `${base}/space-occupancy/export?format=xlsx`);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("navigation", { name: "Secciones de configuración" })).toBeHidden();
+  await expect(links).toBeHidden();
+  await expect(page.getByRole("list", { name: "Horario publicado" })).toBeVisible();
+});

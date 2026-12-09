@@ -362,3 +362,26 @@ export function parsePublishedFilters(query: Record<string, unknown>) {
   return out;
 }
 
+
+const importKinds = { subjects: "subject", teachers: "teacher" } as const;
+
+/** F09: the catalogs that can be imported (path segment -> kind). */
+export function parseImportKind(value: unknown): "subject" | "teacher" {
+  if (typeof value === "string" && Object.hasOwn(importKinds, value)) return importKinds[value as keyof typeof importKinds];
+  return fail("Invalid import kind");
+}
+
+/** F09: the preview body carries the CSV text; the file is parsed in the handler so refusals can name the line. */
+export function parseImportBody(body: unknown): { csv: string } {
+  const input = record(body, ["csv"]);
+  if (typeof input.csv !== "string" || input.csv.length === 0) fail("csv");
+  return { csv: input.csv };
+}
+
+
+export type ReportFormat = "csv" | "xlsx" | "pdf";
+/** F09: export formats. A missing or unknown format is refused instead of guessed. */
+export function parseReportFormat(value: unknown): ReportFormat {
+  if (value === "csv" || value === "xlsx" || value === "pdf") return value;
+  return fail("format");
+}

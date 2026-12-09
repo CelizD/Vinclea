@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { Controller, Get, Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { authModuleOptions, createAuthRuntime } from "./auth/http";
 
 @Controller("health")
@@ -16,7 +17,9 @@ export async function createApp(runtime = createAuthRuntime()) {
   @Module({ ...auth, controllers: [HealthController, ...auth.controllers] })
   class AppModule {}
 
-  const app = await NestFactory.create(AppModule, { abortOnError: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { abortOnError: false, bodyParser: false });
+  // F09: a catalog CSV of up to 512 KiB travels as JSON text; the default 100 kB would refuse it.
+  app.useBodyParser("json", { limit: "1mb" });
   app.enableShutdownHooks();
   return app;
 }
