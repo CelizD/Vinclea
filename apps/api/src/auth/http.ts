@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -97,6 +97,9 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
     recordDenial: (secret: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") =>
       recordPlatformDenial(authClient, sessionDigest(secret), operation, target, reason),
     structure: {
+      scope: (secret: string) => readMyStructureScope(authClient, sessionDigest(secret)),
+      campus: (secret: string, t: string, campus: string) => readCampusStructure(authClient, sessionDigest(secret), t, campus),
+      catalog: (secret: string, t: string) => readAcademicCatalog(authClient, sessionDigest(secret), t),
       building: (secret: string, t: string, campus: string, input: ReturnType<typeof parseCodeName>, key: string) =>
         createCampusBuilding(authClient, sessionDigest(secret), t, campus, input, key),
       floor: (secret: string, t: string, campus: string, building: string, input: ReturnType<typeof parseFloor>, key: string) =>
@@ -499,9 +502,47 @@ export class InstitutionInvitationController {
 type StructureResult = { outcome: string; [key: string]: unknown } | undefined;
 
 /** F04 institutional structure. Authorization is decided in PostgreSQL; this layer validates shape and origin only. */
-@Controller("api/v1/institutions/:tenantId")
+@Controller("api/v1")
 export class InstitutionStructureController {
   constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+
+  private async read(cookie: string | undefined, ids: Record<string, unknown>, resultKey: string, run: (secret: string, ids: Record<string, string>) => Promise<StructureResult>) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    const checked: Record<string, string> = {};
+    try {
+      for (const [name, value] of Object.entries(ids)) checked[name] = parseInstitutionId(value);
+    } catch (error) {
+      if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
+      throw error;
+    }
+    const result = await run(secret, checked).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "ok": return { [resultKey]: result[resultKey] };
+      case "forbidden": throw new ForbiddenException();
+      case "invalid": throw new UnprocessableEntityException();
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
+  /** Institutions and campuses the signed-in user can configure. */
+  @Get("me/structure-scope")
+  @Header("Cache-Control", "private, no-store")
+  scope(@Headers("cookie") cookie: string | undefined) {
+    return this.read(cookie, {}, "institutions", (secret) => this.auth.structure.scope(secret));
+  }
+
+  @Get("institutions/:tenantId/campuses/:campusId/structure")
+  @Header("Cache-Control", "private, no-store")
+  campusStructure(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown) {
+    return this.read(cookie, { tenantId, campusId }, "structure", (secret, id) => this.auth.structure.campus(secret, id.tenantId, id.campusId));
+  }
+
+  @Get("institutions/:tenantId/academic/catalog")
+  @Header("Cache-Control", "private, no-store")
+  academicCatalog(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
+    return this.read(cookie, { tenantId }, "levels", (secret, id) => this.auth.structure.catalog(secret, id.tenantId));
+  }
 
   private async mutate<T>(
     resultKey: string,
@@ -535,63 +576,63 @@ export class InstitutionStructureController {
     }
   }
 
-  @Post("campuses/:campusId/buildings")
+  @Post("institutions/:tenantId/campuses/:campusId/buildings")
   @Header("Cache-Control", "private, no-store")
   building(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
     return this.mutate("building", { cookie, origin, site, key }, { tenantId, campusId }, body, parseCodeName,
       (secret, id, input, k) => this.auth.structure.building(secret, id.tenantId, id.campusId, input, k));
   }
 
-  @Post("campuses/:campusId/buildings/:buildingId/floors")
+  @Post("institutions/:tenantId/campuses/:campusId/buildings/:buildingId/floors")
   @Header("Cache-Control", "private, no-store")
   floor(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("buildingId") buildingId: unknown, @Body() body: unknown) {
     return this.mutate("floor", { cookie, origin, site, key }, { tenantId, campusId, buildingId }, body, parseFloor,
       (secret, id, input, k) => this.auth.structure.floor(secret, id.tenantId, id.campusId, id.buildingId, input, k));
   }
 
-  @Post("academic/levels")
+  @Post("institutions/:tenantId/academic/levels")
   @Header("Cache-Control", "private, no-store")
   level(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Body() body: unknown) {
     return this.mutate("level", { cookie, origin, site, key }, { tenantId }, body, parseLevel,
       (secret, id, input, k) => this.auth.structure.level(secret, id.tenantId, input, k));
   }
 
-  @Post("academic/levels/:levelId/programs")
+  @Post("institutions/:tenantId/academic/levels/:levelId/programs")
   @Header("Cache-Control", "private, no-store")
   program(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("levelId") levelId: unknown, @Body() body: unknown) {
     return this.mutate("program", { cookie, origin, site, key }, { tenantId, levelId }, body, parseCodeName,
       (secret, id, input, k) => this.auth.structure.program(secret, id.tenantId, id.levelId, input, k));
   }
 
-  @Post("academic/levels/:levelId/grades")
+  @Post("institutions/:tenantId/academic/levels/:levelId/grades")
   @Header("Cache-Control", "private, no-store")
   grade(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("levelId") levelId: unknown, @Body() body: unknown) {
     return this.mutate("grade", { cookie, origin, site, key }, { tenantId, levelId }, body, parseGrade,
       (secret, id, input, k) => this.auth.structure.grade(secret, id.tenantId, id.levelId, input, k));
   }
 
-  @Post("campuses/:campusId/units")
+  @Post("institutions/:tenantId/campuses/:campusId/units")
   @Header("Cache-Control", "private, no-store")
   unit(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
     return this.mutate("unit", { cookie, origin, site, key }, { tenantId, campusId }, body, parseUnit,
       (secret, id, input, k) => this.auth.structure.unit(secret, id.tenantId, id.campusId, input, k));
   }
 
-  @Post("campuses/:campusId/shifts")
+  @Post("institutions/:tenantId/campuses/:campusId/shifts")
   @Header("Cache-Control", "private, no-store")
   shift(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
     return this.mutate("shift", { cookie, origin, site, key }, { tenantId, campusId }, body, parseCodeName,
       (secret, id, input, k) => this.auth.structure.shift(secret, id.tenantId, id.campusId, input, k));
   }
 
-  @Post("campuses/:campusId/shifts/:shiftId/blocks")
+  @Post("institutions/:tenantId/campuses/:campusId/shifts/:shiftId/blocks")
   @Header("Cache-Control", "private, no-store")
   block(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("shiftId") shiftId: unknown, @Body() body: unknown) {
     return this.mutate("block", { cookie, origin, site, key }, { tenantId, campusId, shiftId }, body, parseBlock,
       (secret, id, input, k) => this.auth.structure.block(secret, id.tenantId, id.campusId, id.shiftId, input, k));
   }
 
-  @Post("campuses/:campusId/calendar-exceptions")
+  @Post("institutions/:tenantId/campuses/:campusId/calendar-exceptions")
   @Header("Cache-Control", "private, no-store")
   exception(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
     return this.mutate("exception", { cookie, origin, site, key }, { tenantId, campusId }, body, parseCalendarException,

@@ -594,11 +594,37 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-01-11", kind: "NO_CLASSES", reason: "Otra", shiftId, blocks: [] }, "s-15")).status, 409);
       assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-02-30", kind: "NO_CLASSES", reason: "Fecha imposible", shiftId: null, blocks: [] }, "s-16")).status, 422);
       assert.equal((await send(campusPath + "/calendar-exceptions", { date: "2027-01-12", kind: "NO_CLASSES", reason: "Festivo", shiftId: null, blocks: [] }, "s-17")).status, 201);
+      // Reads use the same server-side authorization as the writes.
+      const get = (path, session = elevatedCookie) => fetch(base + "/api/v1" + path, { headers: session ? { cookie: session } : {} });
+      assert.equal((await get("/me/structure-scope", "")).status, 401);
+      const scope = await (await get("/me/structure-scope")).json();
+      assert.equal(scope.institutions.length, 1);
+      assert.equal(scope.institutions[0].id, fixture(2));
+      assert.deepEqual(scope.institutions[0].campuses.map((c) => c.id), [fixture(4)]);
+      assert.equal(scope.institutions[0].canManageCatalog, true);
+      const readStructure = await get(`/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`);
+      assert.equal(readStructure.status, 200);
+      const structure = (await readStructure.json()).structure;
+      assert.deepEqual(structure.buildings.map((b) => b.code), ["A"]);
+      assert.equal(structure.buildings[0].floors.length, 1);
+      assert.equal(structure.shifts[0].blocks.length, 1);
+      assert.equal(structure.exceptions.length, 2);
+      assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(5)}/structure`)).status, 403);
+      assert.equal((await get(`/institutions/${fixture(3)}/campuses/${fixture(6)}/structure`)).status, 403);
+      assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(6)}/structure`)).status, 403);
+      assert.equal((await get(`/institutions/not-a-uuid/campuses/${fixture(4)}/structure`)).status, 422);
+      assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, "")).status, 401);
+      const catalog = await get(`/institutions/${fixture(2)}/academic/catalog`);
+      assert.equal(catalog.status, 200);
+      assert.deepEqual((await catalog.json()).levels.map((l) => l.code), ["PRIM"]);
+      assert.equal((await get(`/institutions/${fixture(3)}/academic/catalog`)).status, 403);
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
       await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
+    assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);
+    assert.deepEqual((await (await fetch(base + "/api/v1/me/structure-scope", { headers: { cookie: elevatedCookie } })).json()).institutions, []);
   }
 });

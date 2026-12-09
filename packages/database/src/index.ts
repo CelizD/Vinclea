@@ -181,3 +181,19 @@ export async function createCalendarException(client: PrismaClient, digest: stri
   const rows = await client.$queryRaw<Array<{ result: { outcome: CalendarOutcome; exception?: Prisma.JsonValue } }>>`SELECT public.create_calendar_exception(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shiftId}::uuid, ${input.date}::date, ${input.kind}, ${input.reason}, ${JSON.stringify(input.blocks)}::jsonb, ${requestKey}) AS result`;
   return rows[0]?.result;
 }
+
+// F04: read side. Same server-side authorization as the write operations.
+export async function readMyStructureScope(client: PrismaClient, digest: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden"; institutions?: Prisma.JsonValue } }>>`SELECT public.read_my_structure_scope(${digest}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readCampusStructure(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden" | "invalid"; structure?: Prisma.JsonValue } }>>`SELECT public.read_campus_structure(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readAcademicCatalog(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: "ok" | "forbidden" | "invalid"; levels?: Prisma.JsonValue } }>>`SELECT public.read_academic_catalog(${digest}, ${tenantId}::uuid) AS result`;
+  return rows[0]?.result;
+}

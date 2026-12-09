@@ -13,6 +13,39 @@ servers:
 security:
   - BrowserSession: []
 paths:
+  /me/structure-scope:
+    get:
+      operationId: readMyStructureScope
+      summary: Institutions and campuses the signed-in user can configure.
+      description: "Lists only the caller's own active memberships holding structure:manage (with campus grants) or academic-catalog:manage."
+      responses:
+        "200": { description: "{ institutions: [{ id, name, timezone, canManageCatalog, campuses: [{ id, code, name }] }] }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /institutions/{tenantId}/campuses/{campusId}/structure:
+    get:
+      operationId: readCampusStructure
+      summary: Buildings with floors, academic units, shifts with weekly blocks and dated exceptions of one campus.
+      description: "Requires structure:manage + campus grant."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "{ structure: { campus, buildings, units, shifts, exceptions } }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/catalog:
+    get:
+      operationId: readAcademicCatalog
+      summary: Levels with their programs and grades.
+      description: "Requires academic-catalog:manage."
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+      responses:
+        "200": { description: "{ levels: [{ id, code, name, position, programs, grades }] }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
   /institutions/{tenantId}/campuses/{campusId}/buildings:
     post:
       operationId: createBuilding
