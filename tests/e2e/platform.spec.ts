@@ -141,7 +141,7 @@ test("audit events page through the opaque cursor", async ({ page }) => {
     ? json(route, 200, { items: [event(1, "denied:permission")], nextCursor: null })
     : json(route, 200, { items: [event(2, "applied")], nextCursor: "2026-12-08T10:02:00.000Z|plan.publish:2" }));
   await page.goto("/plataforma/auditoria");
-  await expect(page.getByText("Aplicada")).toBeVisible();
+  await expect(page.getByText("Aplicada", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cargar más" }).click();
   await expect(page.getByText("Denegada: sin permiso")).toBeVisible();
   await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);

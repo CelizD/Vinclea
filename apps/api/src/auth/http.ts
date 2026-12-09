@@ -1,8 +1,8 @@
 import {
-  Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
+  Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -100,6 +100,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       scope: (secret: string) => readMyStructureScope(authClient, sessionDigest(secret)),
       campus: (secret: string, t: string, campus: string) => readCampusStructure(authClient, sessionDigest(secret), t, campus),
       catalog: (secret: string, t: string) => readAcademicCatalog(authClient, sessionDigest(secret), t),
+      createCampus: (secret: string, t: string, input: ReturnType<typeof parseCodeName>, key: string) =>
+        createInstitutionCampus(authClient, sessionDigest(secret), t, input, key),
       building: (secret: string, t: string, campus: string, input: ReturnType<typeof parseCodeName>, key: string) =>
         createCampusBuilding(authClient, sessionDigest(secret), t, campus, input, key),
       floor: (secret: string, t: string, campus: string, building: string, input: ReturnType<typeof parseFloor>, key: string) =>
@@ -570,10 +572,18 @@ export class InstitutionStructureController {
       case "ok": return result[resultKey];
       case "forbidden": throw new ForbiddenException();
       case "not_found": throw new NotFoundException();
-      case "conflict": case "duplicate": case "overlap": throw new ConflictException();
+      case "not_entitled": throw new HttpException("Payment Required", 402);
+      case "conflict": case "duplicate": case "overlap": case "limit_reached": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
       default: throw new ServiceUnavailableException();
     }
+  }
+
+  @Post("institutions/:tenantId/campuses")
+  @Header("Cache-Control", "private, no-store")
+  createCampus(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Body() body: unknown) {
+    return this.mutate("campus", { cookie, origin, site, key }, { tenantId }, body, parseCodeName,
+      (secret, id, input, k) => this.auth.structure.createCampus(secret, id.tenantId, input, k));
   }
 
   @Post("institutions/:tenantId/campuses/:campusId/buildings")

@@ -66,6 +66,14 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Las pantallas solo ofrecen formularios cuando el servidor devuelve alcance; una denegación o sesión perdida se anuncia y no se muestran formularios. Reintentar tras un fallo reutiliza la llave de idempotencia; datos editados usan una nueva.
 - Las e2e usan una API simulada: no prueban la integración real navegador–API (pendiente, como en F03). Las listas no están paginadas (se asume volumen pequeño por campus; pendiente si crece).
 
+## Decisión del propietario (2026-12-09)
+
+Los permisos `structure:manage` y `academic-catalog:manage` se aprueban y se asignan al rol `institution-admin` (trigger en `roles` más relleno de roles existentes). Los demás roles no los reciben. Pendiente detectado: el alta no otorga concesiones de campus, por lo que el administrador no ve campus en `/configuracion/campus` hasta que existan `campus_grants`.
+
+## Crear campus (decisión del propietario, 2026-12-09)
+
+Opción A aprobada: `create_institution_campus` crea el campus, concede el campus al creador y aplica el límite `campuses` del plan. Permiso institucional nuevo `campus:manage` (candidato; asignado a `institution-admin` por el mismo trigger y relleno). Solo una suscripción `trial`/`active` cuyo plan incluya `campuses` permite crear (política candidata de F03); sin ella responde 402 `not_entitled`, y al alcanzar el límite 409. **Consecuencia:** mientras no exista activación de suscripciones (F11), una institución nueva no puede crear su primer campus hasta que alguien con acceso a la base de datos active una suscripción de prueba o activa con el derecho `campuses`. Pendiente: edición y desactivación de campus; prueba e2e contra la API real.
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.

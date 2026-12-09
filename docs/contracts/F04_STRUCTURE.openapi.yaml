@@ -13,13 +13,36 @@ servers:
 security:
   - BrowserSession: []
 paths:
+  /institutions/{tenantId}/campuses:
+    post:
+      operationId: createCampus
+      summary: Create a campus; the creator is granted it.
+      description: >
+        Requires campus:manage (institution-wide, no campus grant). The plan's `campuses` right must be
+        granted (candidate policy: trial or active subscription whose plan includes it); a null limit means
+        no cap. The creator receives a campus grant for the new campus; other members do not.
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeName" }
+      responses:
+        "201": { description: "Created: { id, code, name }." }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "402": { description: The institution has no commercial right to create campuses (no trial/active subscription, or the plan lacks `campuses`). }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
   /me/structure-scope:
     get:
       operationId: readMyStructureScope
       summary: Institutions and campuses the signed-in user can configure.
       description: "Lists only the caller's own active memberships holding structure:manage (with campus grants) or academic-catalog:manage."
       responses:
-        "200": { description: "{ institutions: [{ id, name, timezone, canManageCatalog, campuses: [{ id, code, name }] }] }" }
+        "200": { description: "{ institutions: [{ id, name, timezone, canManageCatalog, canCreateCampus, campuses: [{ id, code, name }] }] }" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
   /institutions/{tenantId}/campuses/{campusId}/structure:
     get:
@@ -285,7 +308,7 @@ components:
     Unauthenticated: { description: No valid session. }
     Forbidden: { description: Origin, permission, campus grant, MFA or institution scope rejected; no detail is given. }
     NotFound: { description: The referenced parent (level, program, building, shift, unit) does not exist in that scope. }
-    Conflict: { description: Duplicate code/day, overlapping interval, or Idempotency-Key reused with other data. }
+    Conflict: { description: Duplicate code/day, overlapping interval, plan campus limit reached, or Idempotency-Key reused with other data. }
     InvalidInput: { description: Malformed or out-of-range input. }
   schemas:
     Code: { type: string, minLength: 1, maxLength: 40 }
