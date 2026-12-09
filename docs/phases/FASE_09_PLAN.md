@@ -1,6 +1,6 @@
 # FASE 09 — Importación y reportes (plan)
 
-Issue de seguimiento: #10. Alcance: RF-08.01 a RF-08.04 (importación), RF-09.01 a RF-09.03 (reportes y exportación); BR-24 (importación atómica por lote, cambios concurrentes invalidan la previsualización), BR-03, BR-22. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). Depende de F05 (catálogos), F06 (espacios) y F08 (horario publicado).
+Issue de seguimiento: #10. Alcance: RF-08.01 a RF-08.04 (importación), RF-09.01 a RF-09.03 (reportes y exportación); BR-24 (importación atómica por lote, cambios concurrentes invalidan la previsualización), BR-03, BR-22. Estado: **cerrada por instrucción expresa del propietario (2026-12-09)** con alcance diferido (ver `FASE_09_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar y las especificaciones F00 son borradores. Depende de F05 (catálogos), F06 (espacios) y F08 (horario publicado).
 
 ## Reglas que no se negocian
 - **Nada se aplica antes de confirmar** (RF-08.03). La previsualización guarda el lote y su huella; confirmar exige la huella y el lote vigente.
@@ -36,7 +36,7 @@ Cada rebanada incluye pruebas positivas y negativas, trazabilidad y paso en CI.
 Lectura de `.xlsx`, importación de grupos/currículo/carga docente/espacios, actualización masiva, importación programada, portales (F10), reportes de facturación (F11).
 
 ## Estado de la fase
-Las cinco rebanadas están implementadas y verificadas localmente (suite SQL `import-batches.sql`, ocupación en `schedule-versions.sql`, pruebas unitarias del lector CSV y de los escritores, prueba HTTP y e2e simulado). La fase **no está cerrada** y las decisiones candidatas siguen sin aprobar.
+Las cinco rebanadas están implementadas y verificadas localmente (suite SQL `import-batches.sql`, ocupación en `schedule-versions.sql`, pruebas unitarias del lector CSV y de los escritores, prueba HTTP y e2e simulado). La fase fue cerrada formalmente (ver `FASE_09_ACCEPTANCE.md`); el cierre no aprueba las decisiones candidatas.
 
 ## Riesgos y pendientes
 - El límite de cuerpo JSON del API sube a 1 MB para todas las rutas (candidato); un archivo CSV viaja como texto JSON.
