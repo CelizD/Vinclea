@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
-  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -103,5 +103,58 @@ describe("F04 structure input", () => {
     for (const bad of [{ status: "active" }, { status: "" }, {}, { status: "ACTIVE", x: 1 }, null]) expect(() => parsePeriodStatus(bad)).toThrow(PlatformInputError);
     expect(parsePlanningActivationKind("subject")).toBe("subject");
     expect(() => parsePlanningActivationKind("period")).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 groups and curriculum with strict bounds", () => {
+    const group = { periodId: id, gradeId: id, code: " 1A ", size: 30 };
+    expect(parseGroup(group)).toEqual({ ...group, code: "1A" });
+    for (const bad of [{ ...group, size: 0 }, { ...group, size: 1001 }, { ...group, size: 1.5 }, { ...group, size: "30" }, { ...group, periodId: "x" },
+      { ...group, gradeId: null }, { ...group, code: " " }, { ...group, extra: 1 }, { code: "A", size: 3 }, null, []])
+      expect(() => parseGroup(bad)).toThrow(PlatformInputError);
+    expect(parseGroupEdit({ code: "B", size: 1 })).toEqual({ code: "B", size: 1 });
+    for (const bad of [{ code: "B" }, { code: "B", size: 0 }, { code: "B", size: 5, periodId: id }, { size: 5 }]) expect(() => parseGroupEdit(bad)).toThrow(PlatformInputError);
+    const entry = { gradeId: id, subjectId: id, sessionsPerWeek: 4, sessionMinutes: 50 };
+    expect(parseCurriculum(entry)).toEqual(entry);
+    expect(parseCurriculum({ ...entry, sessionsPerWeek: 20, sessionMinutes: 15 })).toBeTruthy();
+    for (const bad of [{ ...entry, sessionsPerWeek: 0 }, { ...entry, sessionsPerWeek: 21 }, { ...entry, sessionMinutes: 14 }, { ...entry, sessionMinutes: 241 },
+      { ...entry, sessionMinutes: 45.5 }, { ...entry, subjectId: "x" }, { gradeId: id }, { ...entry, extra: true }])
+      expect(() => parseCurriculum(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 assignments and joint sessions", () => {
+    const other = "00000000-0000-4000-9000-000000000002";
+    const assignment = { groupId: id, subjectId: id, teacherId: id };
+    expect(parseAssignment(assignment)).toEqual(assignment);
+    for (const bad of [{ groupId: id, subjectId: id }, { ...assignment, teacherId: "x" }, { ...assignment, extra: 1 }, { ...assignment, groupId: null }, null, []])
+      expect(() => parseAssignment(bad)).toThrow(PlatformInputError);
+    const joint = { periodId: id, subjectId: id, teacherId: id, code: " TC ", groupIds: [id, other] };
+    expect(parseJointSession(joint)).toEqual({ ...joint, code: "TC" });
+    for (const bad of [{ ...joint, groupIds: [id] }, { ...joint, groupIds: [id, id] }, { ...joint, groupIds: [id, "x"] }, { ...joint, groupIds: "a" },
+      { ...joint, groupIds: Array.from({ length: 21 }, (_, i) => `00000000-0000-4000-9000-${String(i + 10).padStart(12, "0")}`) }, { ...joint, code: "" }, { ...joint, extra: 1 }, { ...joint, periodId: undefined }])
+      expect(() => parseJointSession(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 teacher availability windows and exceptions", () => {
+    expect(parseAvailabilityKind("windows")).toBe("window");
+    expect(parseAvailabilityKind("exceptions")).toBe("exception");
+    for (const bad of ["window", "groups", "__proto__", "", null, 1]) expect(() => parseAvailabilityKind(bad)).toThrow(PlatformInputError);
+    expect(parseTeacherWindow({ weekday: 1, start: "08:00", end: "12:30:00" })).toEqual({ weekday: 1, start: "08:00", end: "12:30:00" });
+    for (const bad of [{ weekday: 0, start: "08:00", end: "09:00" }, { weekday: 8, start: "08:00", end: "09:00" }, { weekday: 1.5, start: "08:00", end: "09:00" },
+      { weekday: 1, start: "09:00", end: "08:00" }, { weekday: 1, start: "09:00", end: "09:00" }, { weekday: 1, start: "8:00", end: "09:00" },
+      { weekday: 1, start: "24:00", end: "25:00" }, { weekday: 1, start: "08:00" }, { weekday: 1, start: "08:00", end: "09:00", x: 1 }, null])
+      expect(() => parseTeacherWindow(bad)).toThrow(PlatformInputError);
+    expect(parseTeacherException({ date: "2027-03-01", kind: "UNAVAILABLE", reason: " Congreso ", windows: [] }))
+      .toEqual({ date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", windows: [] });
+    const replace = { date: "2027-03-08", kind: "REPLACE", reason: "Medio día", windows: [{ start: "08:00", end: "10:00" }] };
+    expect(parseTeacherException(replace)).toEqual(replace);
+    for (const bad of [{ ...replace, windows: [] }, { ...replace, kind: "UNAVAILABLE" }, { ...replace, kind: "OTHER" }, { ...replace, date: "2027-02-30" }, { ...replace, reason: " " },
+      { ...replace, windows: [{ start: "10:00", end: "08:00" }] }, { ...replace, windows: [{ start: "08:00" }] }, { ...replace, windows: "x" }, { ...replace, extra: 1 },
+      { ...replace, windows: Array.from({ length: 21 }, () => ({ start: "08:00", end: "09:00" })) }, { ...replace, windows: [{ start: "08:00", end: "09:00", x: 1 }] }])
+      expect(() => parseTeacherException(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses consecutive blocks between 1 and 3", () => {
+    for (const blocks of [1, 2, 3]) expect(parseCurriculumBlocks({ blocks })).toEqual({ blocks });
+    for (const bad of [{ blocks: 0 }, { blocks: 4 }, { blocks: 1.5 }, { blocks: "2" }, { blocks: 2, x: 1 }, {}, null, []]) expect(() => parseCurriculumBlocks(bad)).toThrow(PlatformInputError);
   });
 });

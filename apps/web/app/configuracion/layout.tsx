@@ -6,6 +6,11 @@ const sections = [
   { href: "/configuracion/campus", label: "Estructura del campus" },
   { href: "/configuracion/catalogo", label: "Catálogo académico" },
   { href: "/configuracion/planificacion", label: "Planificación académica" },
+  { href: "/configuracion/grupos", label: "Grupos" },
+  { href: "/configuracion/asignaciones", label: "Asignaciones" },
+  { href: "/configuracion/disponibilidad", label: "Disponibilidad docente" },
+  { href: "/configuracion/curriculo", label: "Currículo" },
+  { href: "/configuracion/preparacion", label: "Preparación" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

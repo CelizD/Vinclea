@@ -373,3 +373,241 @@ test("academic planning is hidden without the permission and a conflict is expla
   await page.getByRole("button", { name: "Archivar periodo P" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "choca con lo existente" })).toBeVisible();
 });
+
+test("groups belong to a campus and an open period; archived periods freeze them", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(80), code: "2027-A", name: "Semestre A", status: "ACTIVE" }, { id: id(81), code: "2026-A", name: "Viejo", status: "ARCHIVED" }],
+    grades: [{ id: id(82), code: "G1", name: "Grado 1", active: true }, { id: id(83), code: "G2", name: "Grado 2", active: false }],
+    subjects: [], teachers: [],
+  };
+  const groups = [
+    { id: id(84), periodId: id(80), gradeId: id(82), code: "1A", size: 30, active: true },
+    { id: id(85), periodId: id(81), gradeId: id(82), code: "OLD", size: 20, active: true },
+  ];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { groups });
+    return json(route, 201, { id: id(86) });
+  });
+  await page.goto("/configuracion/grupos");
+  const base = `institutions/${id(1)}/academic/planning/campuses/${id(2)}/groups`;
+  await expect(page.getByRole("listitem").filter({ hasText: "1A" })).toContainText("30 alumnos");
+  await expect(page.getByRole("listitem").filter({ hasText: "OLD" })).toContainText("Periodo archivado: no se edita.");
+  await expect(page.getByRole("button", { name: "Editar grupo OLD" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar grupo 1A" })).toBeVisible();
+  const form = page.getByRole("form", { name: "Crear grupo" });
+  // Archived periods and inactive grades are not offered.
+  await expect(form.getByLabel("Periodo").locator("option")).toHaveText(["Selecciona…", "2027-A — Semestre A"]);
+  await expect(form.getByLabel("Grado").locator("option")).toHaveText(["Selecciona…", "G1 — Grado 1"]);
+  await form.getByLabel("Periodo").selectOption(id(80));
+  await form.getByLabel("Grado").selectOption(id(82));
+  await form.getByLabel("Código").fill("1B");
+  await form.getByLabel("Tamaño (1 a 1000)").fill("0");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await form.getByLabel("Tamaño (1 a 1000)").fill("25");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  const created = calls.find((call) => call.method === "POST");
+  expect(created?.path).toBe(base);
+  expect(created?.body).toEqual({ periodId: id(80), gradeId: id(82), code: "1B", size: 25 });
+  expect(created?.key).toBeTruthy();
+  await page.getByRole("button", { name: "Editar grupo 1A" }).click();
+  await page.getByRole("form", { name: "Editar grupo 1A" }).getByLabel("Tamaño").fill("28");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "PATCH").length).toBe(1);
+  expect(calls.find((call) => call.method === "PATCH")?.path).toBe(`${base}/${id(84)}`);
+  expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ code: "1A", size: 28 });
+});
+
+test("curriculum sets sessions per week and minutes per grade and subject", async ({ page }) => {
+  const planning = { periods: [], grades: [{ id: id(82), code: "G1", name: "Grado 1", active: true }], subjects: [{ id: id(90), code: "MAT", name: "Mate", active: true }, { id: id(91), code: "OLD", name: "Vieja", active: false }], teachers: [] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { curriculum: [{ id: id(92), gradeId: id(82), subjectId: id(90), sessionsPerWeek: 4, sessionMinutes: 50, consecutiveBlocks: 1, active: true }] });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/curriculo");
+  await expect(page.getByRole("listitem")).toContainText("4 sesiones por semana de 50 min");
+  const form = page.getByRole("form", { name: "Definir materia de un grado" });
+  await expect(form.getByLabel("Materia").locator("option")).toHaveText(["Selecciona…", "MAT — Mate"]);
+  await form.getByLabel("Grado").selectOption(id(82));
+  await form.getByLabel("Materia").selectOption(id(90));
+  await form.getByLabel("Sesiones por semana (1 a 20)").fill("21");
+  await form.getByLabel("Minutos por sesión (15 a 240)").fill("45");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await form.getByLabel("Sesiones por semana (1 a 20)").fill("5");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ gradeId: id(82), subjectId: id(90), sessionsPerWeek: 5, sessionMinutes: 45 });
+  await page.getByLabel("Bloques consecutivos de G1 MAT").selectOption("3");
+  await page.getByRole("button", { name: "Guardar bloques de G1 MAT" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/blocks")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/blocks"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/blocks`);
+  expect(calls.find((call) => call.path.endsWith("/blocks"))?.body).toEqual({ blocks: 3 });
+  await page.getByRole("button", { name: /Desactivar currículo/ }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/activation`);
+});
+
+test("assignments tie a teacher to a group; a joint session needs explicit groups with the same subject and teacher", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(100), code: "2027-A", name: "A", status: "ACTIVE" }],
+    subjects: [{ id: id(101), code: "MAT", name: "Mate", active: true }],
+    teachers: [{ id: id(102), code: "D1", name: "Docente 1", active: true }, { id: id(103), code: "D2", name: "Docente 2", active: true }],
+    grades: [],
+  };
+  const groups = [1, 2, 3].map((n) => ({ id: id(110 + n), periodId: id(100), code: `1${"ABC"[n - 1]}`, size: 10 * n, active: true }));
+  const assignment = (n: number, teacher: number) => ({ id: id(120 + n), periodId: id(100), groupId: id(110 + n), subjectId: id(101), teacherId: id(teacher), active: true });
+  const plan = { assignments: [assignment(1, 102), assignment(2, 102), assignment(3, 103)], jointSessions: [] as unknown[] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.endsWith("/teaching-plan")) return json(route, 200, { plan });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/asignaciones");
+  const base = `institutions/${id(1)}/academic/planning/campuses/${id(2)}`;
+  await expect(page.getByRole("listitem").filter({ hasText: "Grupo 1C" })).toContainText("docente D2");
+  const joint = page.getByRole("form", { name: "Crear sesión conjunta" });
+  await joint.getByLabel("Periodo").selectOption(id(100));
+  await joint.getByLabel("Materia").selectOption(id(101));
+  await joint.getByLabel("Docente").selectOption(id(102));
+  // Only the groups assigned to that teacher are offered; group 1C (other teacher) is not.
+  await expect(joint.getByRole("checkbox")).toHaveCount(2);
+  await expect(joint.getByText("1C")).toHaveCount(0);
+  await joint.getByLabel("Código").fill("TC");
+  await joint.getByRole("checkbox").first().check();
+  await joint.getByRole("button", { name: "Crear sesión conjunta" }).click();
+  await expect(page.getByText("al menos dos grupos")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await joint.getByRole("checkbox").nth(1).check();
+  await joint.getByRole("button", { name: "Crear sesión conjunta" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  const posted = calls.find((call) => call.method === "POST");
+  expect(posted?.path).toBe(`${base}/joint-sessions`);
+  expect(posted?.body).toEqual({ periodId: id(100), subjectId: id(101), teacherId: id(102), code: "TC", groupIds: [id(111), id(112)] });
+  expect(posted?.key).toBeTruthy();
+  // Assigning posts group, subject and teacher; deactivating an assignment uses its own route.
+  const form = page.getByRole("form", { name: "Asignar docente a un grupo" });
+  await form.getByLabel("Grupo").selectOption(id(113));
+  await form.getByLabel("Materia").selectOption(id(101));
+  await form.getByLabel("Docente").selectOption(id(102));
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(2);
+  expect(calls.filter((call) => call.method === "POST")[1].body).toEqual({ groupId: id(113), subjectId: id(101), teacherId: id(102) });
+  await page.getByRole("button", { name: "Desactivar asignación 1A MAT" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`${base}/assignments/${id(121)}/activation`);
+});
+
+test("planning screens offer nothing without the planning permission", async ({ page }) => {
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope"
+    ? json(route, 200, { institutions: [{ ...scope.institutions[0], canPlan: false }] }) : json(route, 403, {})));
+  await page.goto("/configuracion/asignaciones");
+  await expect(page.getByText("No tienes permiso para administrar asignaciones")).toBeVisible();
+  await page.goto("/configuracion/grupos");
+  await expect(page.getByText("No tienes permiso para administrar grupos")).toBeVisible();
+  await page.goto("/configuracion/curriculo");
+  await expect(page.getByText("No tienes permiso para administrar el currículo")).toBeVisible();
+});
+
+test("teacher availability: weekly windows, a day off and replacement hours; missing data is not availability", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(130), code: "2027-A", name: "A", status: "ACTIVE" }, { id: id(131), code: "2026-A", name: "Viejo", status: "ARCHIVED" }],
+    teachers: [{ id: id(132), code: "D1", name: "Docente 1", active: true }], subjects: [], grades: [],
+  };
+  let availability = { windows: [] as unknown[], exceptions: [] as unknown[] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { availability });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/disponibilidad");
+  await expect(page.getByText("el docente no se considera disponible en ningún horario")).toBeVisible();
+  const base = `institutions/${id(1)}/academic/planning/teachers/${id(132)}/availability/${id(130)}`;
+  const weekly = page.getByRole("form", { name: "Agregar horario semanal" });
+  await weekly.getByLabel("Día").selectOption("3");
+  await weekly.getByLabel("Inicio").fill("10:00");
+  await weekly.getByLabel("Fin").fill("09:00");
+  await weekly.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await weekly.getByLabel("Fin").fill("12:00");
+  await weekly.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  expect(calls.find((call) => call.method === "POST")?.path).toBe(`${base}/windows`);
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ weekday: 3, start: "10:00", end: "12:00" });
+  const exception = page.getByRole("form", { name: "Agregar excepción por fecha" });
+  await exception.getByLabel("Fecha").fill("2027-03-01");
+  await exception.getByLabel("Motivo").fill("Congreso");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(2);
+  expect(calls.filter((call) => call.method === "POST")[1].body).toEqual({ date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", windows: [] });
+  await expect(exception.getByLabel("Motivo")).toHaveValue("");
+  await exception.getByLabel("Fecha").fill("2027-03-08");
+  await exception.getByLabel("Motivo").fill("Medio día");
+  await exception.getByLabel("Horarios disponibles (opcional)").fill("08:00-10:00, 11:00-12:00");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(3);
+  expect(calls.filter((call) => call.method === "POST")[2].body).toEqual({ date: "2027-03-08", kind: "REPLACE", reason: "Medio día", windows: [{ start: "08:00", end: "10:00" }, { start: "11:00", end: "12:00" }] });
+  await expect(exception.getByLabel("Motivo")).toHaveValue("");
+  await exception.getByLabel("Motivo").fill("Prueba");
+  await exception.getByLabel("Fecha").fill("2027-03-09");
+  await exception.getByLabel("Horarios disponibles (opcional)").fill("10:00-09:00");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(3);
+  // Listing and deactivation use the availability routes; an archived period offers no edits.
+  availability = { windows: [{ id: id(140), weekday: 3, start: "10:00:00", end: "12:00:00", active: true }], exceptions: [{ id: id(141), date: "2027-03-01", kind: "UNAVAILABLE", reason: "Congreso", active: true, windows: [] }] };
+  await page.reload();
+  await expect(page.getByText("Miércoles 10:00–12:00")).toBeVisible();
+  await expect(page.getByText("No disponible todo el día")).toBeVisible();
+  await page.getByRole("button", { name: "Desactivar disponibilidad Miércoles 10:00" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/availability/windows/${id(140)}/activation`);
+  await page.getByLabel("Periodo", { exact: true }).selectOption(id(131));
+  await expect(page.getByText("Periodo archivado: la disponibilidad no se edita.")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Agregar horario semanal" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Desactivar/ })).toHaveCount(0);
+});
+
+test("the readiness report lists what is missing instead of hiding it", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(150), code: "2027-A", name: "A", status: "ACTIVE" }],
+    subjects: [{ id: id(151), code: "MAT", name: "Mate", active: true }],
+    teachers: [{ id: id(152), code: "D1", name: "Docente 1", active: true }], grades: [],
+  };
+  const groups = [{ id: id(153), periodId: id(150), code: "1A", size: 20, active: true }, { id: id(154), periodId: id(150), code: "1B", size: 25, active: true }];
+  let ready = false;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups });
+    if (request.path.includes("/requirements/")) {
+      const requirement = { kind: "joint", subjectId: id(151), teacherId: id(152), groupIds: [id(153), id(154)], occupants: 45, sessionsPerWeek: 2, minutesPerBlock: 45, consecutiveBlocks: 2, minutesPerSession: 90, weeklyMinutes: 180 };
+      const issues = ready ? [] : [{ type: "unassigned", groupId: id(154), subjectId: id(151) }, { type: "teacher_without_availability", teacherId: id(152) }, { type: "insufficient_availability", teacherId: id(152), requiredMinutes: 460, availableMinutes: 240 }];
+      return json(route, 200, { readiness: { ready, requirements: [requirement], issues } });
+    }
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/preparacion");
+  await expect(page.getByText("No está lista: hay pendientes.")).toBeVisible();
+  const issues = page.getByRole("list", { name: "Pendientes" });
+  await expect(issues).toContainText("El grupo 1B no tiene docente asignado para MAT.");
+  await expect(issues).toContainText("El docente D1 no tiene disponibilidad declarada en este periodo.");
+  await expect(issues).toContainText("tiene 240 min semanales disponibles y necesita 460");
+  await expect(page.getByRole("list", { name: "Sesiones requeridas" })).toContainText("Conjunta · MAT · docente D1 · grupos 1A, 1B · 45 ocupantes · 2 sesiones de 90 min (2 bloques seguidos de 45) = 180 min por semana");
+  expect(calls.find((call) => call.path.includes("/requirements/"))?.path).toBe(`institutions/${id(1)}/academic/planning/campuses/${id(2)}/requirements/${id(150)}`);
+  ready = true;
+  await page.reload();
+  await expect(page.getByText("Lista para generar horarios: no hay pendientes.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Pendientes" })).toHaveCount(0);
+});

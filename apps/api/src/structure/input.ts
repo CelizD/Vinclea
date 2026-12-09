@@ -135,3 +135,78 @@ export function parsePeriodStatus(body: unknown): { status: "DRAFT" | "ACTIVE" |
 export function parsePlanningActivationKind(kind: "period" | "subject" | "teacher"): "subject" | "teacher" {
   return kind === "period" ? fail("Invalid planning kind") : kind;
 }
+
+function boundedInteger(value: unknown, field: string, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return fail(field);
+  return value;
+}
+
+/** F05 groups: the period and grade are chosen by id; the server verifies they belong to the institution. */
+export function parseGroup(body: unknown) {
+  const input = record(body, ["periodId", "gradeId", "code", "size"]);
+  return {
+    periodId: parseInstitutionId(input.periodId), gradeId: parseInstitutionId(input.gradeId),
+    code: code(input.code), size: boundedInteger(input.size, "size", 1, 1000),
+  };
+}
+
+export function parseGroupEdit(body: unknown) {
+  const input = record(body, ["code", "size"]);
+  return { code: code(input.code), size: boundedInteger(input.size, "size", 1, 1000) };
+}
+
+export function parseCurriculum(body: unknown) {
+  const input = record(body, ["gradeId", "subjectId", "sessionsPerWeek", "sessionMinutes"]);
+  return {
+    gradeId: parseInstitutionId(input.gradeId), subjectId: parseInstitutionId(input.subjectId),
+    sessionsPerWeek: boundedInteger(input.sessionsPerWeek, "sessionsPerWeek", 1, 20),
+    sessionMinutes: boundedInteger(input.sessionMinutes, "sessionMinutes", 15, 240),
+  };
+}
+
+export function parseAssignment(body: unknown) {
+  const input = record(body, ["groupId", "subjectId", "teacherId"]);
+  return { groupId: parseInstitutionId(input.groupId), subjectId: parseInstitutionId(input.subjectId), teacherId: parseInstitutionId(input.teacherId) };
+}
+
+/** A joint session links 2 to 20 distinct groups; the database verifies assignments, campus and period. */
+export function parseJointSession(body: unknown) {
+  const input = record(body, ["periodId", "subjectId", "teacherId", "code", "groupIds"]);
+  if (!Array.isArray(input.groupIds) || input.groupIds.length < 2 || input.groupIds.length > 20) fail("groupIds");
+  const groupIds = input.groupIds.map((value) => parseInstitutionId(value));
+  if (new Set(groupIds).size !== groupIds.length) fail("groupIds");
+  return { periodId: parseInstitutionId(input.periodId), subjectId: parseInstitutionId(input.subjectId), teacherId: parseInstitutionId(input.teacherId), code: code(input.code), groupIds };
+}
+
+export function parseAvailabilityKind(value: unknown) {
+  if (value === "windows") return "window" as const;
+  if (value === "exceptions") return "exception" as const;
+  return fail("Invalid availability kind");
+}
+
+export function parseTeacherWindow(body: unknown) {
+  const input = record(body, ["weekday", "start", "end"]);
+  const start = time(input.start, "start"), end = time(input.end, "end");
+  if (start >= end) fail("end");
+  return { weekday: boundedInteger(input.weekday, "weekday", 1, 7), start, end };
+}
+
+/** UNAVAILABLE takes no windows; REPLACE takes 1 to 20 non-overlapping windows (the database re-checks). */
+export function parseTeacherException(body: unknown) {
+  const input = record(body, ["date", "kind", "reason", "windows"]);
+  const kind: "UNAVAILABLE" | "REPLACE" = input.kind === "UNAVAILABLE" ? "UNAVAILABLE" : input.kind === "REPLACE" ? "REPLACE" : fail("kind");
+  if (!Array.isArray(input.windows) || input.windows.length > 20) fail("windows");
+  const windows = input.windows.map((entry) => {
+    const window = record(entry, ["start", "end"]);
+    const start = time(window.start, "start"), end = time(window.end, "end");
+    if (start >= end) fail("end");
+    return { start, end };
+  });
+  if ((kind === "UNAVAILABLE") !== (windows.length === 0)) fail("windows");
+  return { date: isoDate(input.date, "date"), kind, reason: boundedText(input.reason, "reason", 200).trim(), windows };
+}
+
+export function parseCurriculumBlocks(body: unknown) {
+  const input = record(body, ["blocks"]);
+  return { blocks: boundedInteger(input.blocks, "blocks", 1, 3) };
+}

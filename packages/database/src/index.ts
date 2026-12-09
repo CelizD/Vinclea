@@ -192,6 +192,104 @@ export async function readAcademicPlanning(client: PrismaClient, digest: string,
   return rows[0]?.result;
 }
 
+// F05 slice 2: groups (campus + period + grade) and curriculum (subject per grade).
+export async function createAcademicGroup(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { periodId: string; gradeId: string; code: string; size: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; group?: Prisma.JsonValue } }>>`SELECT public.create_academic_group(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.periodId}::uuid, ${input.gradeId}::uuid, ${input.code}, ${input.size}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function updateAcademicGroup(client: PrismaClient, digest: string, tenantId: string, campusId: string, groupId: string, input: { code: string; size: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; group?: Prisma.JsonValue } }>>`SELECT public.update_academic_group(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${groupId}::uuid, ${input.code}, ${input.size}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setAcademicGroupActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, groupId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; group?: Prisma.JsonValue } }>>`SELECT public.set_academic_group_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${groupId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readAcademicGroups(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; groups?: Prisma.JsonValue } }>>`SELECT public.read_academic_groups(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setCurriculumEntry(client: PrismaClient, digest: string, tenantId: string, input: { gradeId: string; subjectId: string; sessionsPerWeek: number; sessionMinutes: number }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; entry?: Prisma.JsonValue } }>>`SELECT public.set_curriculum_entry(${digest}, ${tenantId}::uuid, ${input.gradeId}::uuid, ${input.subjectId}::uuid, ${input.sessionsPerWeek}::integer, ${input.sessionMinutes}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setCurriculumActive(client: PrismaClient, digest: string, tenantId: string, entryId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; entry?: Prisma.JsonValue } }>>`SELECT public.set_curriculum_active(${digest}, ${tenantId}::uuid, ${entryId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readCurriculum(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; curriculum?: Prisma.JsonValue } }>>`SELECT public.read_curriculum(${digest}, ${tenantId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+// F05 slice 3: teaching assignments and explicit joint sessions.
+type AssignmentResult = { outcome: StructureOutcome; assignment?: Prisma.JsonValue };
+
+export async function setTeachingAssignment(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { groupId: string; subjectId: string; teacherId: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: AssignmentResult }>>`SELECT public.set_teaching_assignment(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.groupId}::uuid, ${input.subjectId}::uuid, ${input.teacherId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setAssignmentActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, assignmentId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: AssignmentResult }>>`SELECT public.set_assignment_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${assignmentId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function createJointSession(client: PrismaClient, digest: string, tenantId: string, campusId: string, input: { periodId: string; subjectId: string; teacherId: string; code: string; groupIds: string[] }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; joint?: Prisma.JsonValue } }>>`SELECT public.create_joint_session(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${input.periodId}::uuid, ${input.subjectId}::uuid, ${input.teacherId}::uuid, ${input.code}, ${JSON.stringify(input.groupIds)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setJointSessionActive(client: PrismaClient, digest: string, tenantId: string, campusId: string, jointId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; joint?: Prisma.JsonValue } }>>`SELECT public.set_joint_session_active(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${jointId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readTeachingPlan(client: PrismaClient, digest: string, tenantId: string, campusId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; plan?: Prisma.JsonValue } }>>`SELECT public.read_teaching_plan(${digest}, ${tenantId}::uuid, ${campusId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+// F05 slice 4: teacher availability (weekly windows per period and dated exceptions).
+export type AvailabilityOutcome = StructureOutcome | "overlap";
+
+export async function addTeacherWindow(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string, input: { weekday: number; start: string; end: string }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; window?: Prisma.JsonValue } }>>`SELECT public.add_teacher_window(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid, ${input.weekday}::integer, ${input.start}, ${input.end}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function addTeacherException(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string, input: { date: string; kind: "UNAVAILABLE" | "REPLACE"; reason: string; windows: Array<{ start: string; end: string }> }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; exception?: Prisma.JsonValue } }>>`SELECT public.add_teacher_exception(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid, ${input.date}::date, ${input.kind}, ${input.reason}, ${JSON.stringify(input.windows)}::jsonb, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setTeacherAvailabilityActive(client: PrismaClient, digest: string, tenantId: string, kind: "window" | "exception", itemId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: AvailabilityOutcome; item?: Prisma.JsonValue } }>>`SELECT public.set_teacher_availability_active(${digest}, ${tenantId}::uuid, ${kind}, ${itemId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readTeacherAvailability(client: PrismaClient, digest: string, tenantId: string, teacherId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; availability?: Prisma.JsonValue } }>>`SELECT public.read_teacher_availability(${digest}, ${tenantId}::uuid, ${teacherId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+// F05 slice 5: consecutive blocks and derived session requirements with honest readiness issues.
+export async function setCurriculumBlocks(client: PrismaClient, digest: string, tenantId: string, entryId: string, blocks: number, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; entry?: Prisma.JsonValue } }>>`SELECT public.set_curriculum_blocks(${digest}, ${tenantId}::uuid, ${entryId}::uuid, ${blocks}::integer, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSessionRequirements(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; readiness?: Prisma.JsonValue } }>>`SELECT public.read_session_requirements(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;
