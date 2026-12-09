@@ -19,8 +19,9 @@ export default function Home() {
           </Card>
         ))}
       </section>
-      <p className="text-sm">
+      <p className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <Link className="font-medium text-primary underline underline-offset-4" href="/plataforma">Administración de plataforma (VORANTHEUS)</Link>
+        <Link className="font-medium text-primary underline underline-offset-4" href="/configuracion">Configuración institucional</Link>
       </p>
     </main>
   );

@@ -11,7 +11,7 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 | 3 | Operaciones de servidor para niveles, programas, grados y unidades académicas (`create_academic_level/program/grade/unit`) | **Hecha** (migración `20261209030000_academic_structure_operations`, prueba `academic-structure-operations.sql`, wrappers). Pendiente: editar/desactivar |
 | 4 | Operaciones de servidor para turnos, bloques semanales y excepciones fechadas (`create_campus_shift`, `create_schedule_block`, `create_calendar_exception`) | **Hecha** (migración `20261209040000_calendar_operations`, prueba `calendar-operations.sql`, wrappers). Pendiente: editar/eliminar, vigencias por periodo |
 | 5 | API HTTP de creación (`InstitutionStructureController`, 9 rutas) + contrato `docs/contracts/F04_STRUCTURE.openapi.yaml` | **Hecha** (parsers en `apps/api/src/structure/input.ts`, pruebas unitarias y HTTP). Pendiente: lecturas (GET), edición y desactivación |
-| 6 | Pantallas web de configuración institucional + e2e | Pendiente |
+| 6 | Rutas de lectura (`GET /me/structure-scope`, `…/campuses/{id}/structure`, `…/academic/catalog`) y pantallas `/configuracion/campus` y `/configuracion/catalogo` | **Hecha** (migración `20261209050000_structure_reads`, pruebas `structure-reads.sql`, HTTP y 7 e2e con API simulada). Pendiente: edición/desactivación, paginación de listas grandes |
 | 7 | Criterios de aceptación F04 y trazabilidad | Pendiente |
 
 ## Rebanada 1: reglas cubiertas
@@ -59,6 +59,12 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Cada ruta exige cookie de sesión válida, origen confiable, `Idempotency-Key` y cuerpo sin propiedades desconocidas; el alcance (membresía, permiso, campus, MFA) lo decide PostgreSQL. Mapeo: `forbidden`→403, `not_found`→404, `conflict`/`duplicate`/`overlap`→409, `invalid`→422.
 - La prueba HTTP real encontró un defecto que las pruebas SQL (con ROLLBACK) no detectaban: el trigger diferido de consistencia de excepciones se dispara al confirmar con el rol de quien llama. Ahora se ejecuta como `vinclea_structure` y restablece el ajuste de institución; está cubierto por `browser-session.test.mjs`.
 - Aún no hay rutas de lectura: las pantallas (rebanada 6) las necesitarán, junto con la lista de campus accesibles; se diseñan en esa rebanada.
+
+## Rebanada 6: notas
+
+- La lectura exige el mismo permiso que la gestión (candidato; un permiso de lectura aparte requiere aprobación). La función de descubrimiento (`read_my_structure_scope`) usa un rol propio con lectura entre instituciones limitada a columnas mínimas y solo devuelve el alcance del usuario de la sesión; la prueba BR-19 lo exime explícitamente junto a `vinclea_structure`.
+- Las pantallas solo ofrecen formularios cuando el servidor devuelve alcance; una denegación o sesión perdida se anuncia y no se muestran formularios. Reintentar tras un fallo reutiliza la llave de idempotencia; datos editados usan una nueva.
+- Las e2e usan una API simulada: no prueban la integración real navegador–API (pendiente, como en F03). Las listas no están paginadas (se asume volumen pequeño por campus; pendiente si crece).
 
 ## Riesgos y pendientes
 

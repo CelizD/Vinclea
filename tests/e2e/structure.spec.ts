@@ -1,0 +1,154 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+type Recorded = { method: string; path: string; key: string | undefined; body: unknown };
+const failureBox = (page: Page) => page.locator('[data-slot="alert"][role="alert"]');
+const successBox = (page: Page) => page.locator('[data-slot="alert"][role="status"]');
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const scope = {
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+};
+const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
+
+/** Replaces the API with a scripted one and records every request. */
+async function mockApi(page: Page, handler: (request: Recorded, route: Route) => Promise<void> | void) {
+  const calls: Recorded[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const recorded = {
+      method: request.method(), path: new URL(request.url()).pathname.replace("/api/v1/", ""),
+      key: request.headers()["idempotency-key"], body: request.method() === "POST" ? (request.postDataJSON() as unknown) : undefined,
+    };
+    calls.push(recorded);
+    await handler(recorded, route);
+  });
+  return calls;
+}
+
+test("a signed-out visitor is sent to sign in", async ({ page }) => {
+  await mockApi(page, (_, route) => json(route, 401, {}));
+  await page.goto("/configuracion/campus");
+  await expect(failureBox(page)).toContainText("Tu sesión no está activa");
+  await expect(page.getByRole("link", { name: "Ir a iniciar sesión" })).toHaveAttribute("href", "/login");
+});
+
+test("a member without structure permission sees no forms", async ({ page }) => {
+  await mockApi(page, (_, route) => json(route, 200, { institutions: [] }));
+  await page.goto("/configuracion/campus");
+  await expect(page.getByText("No tienes campus configurables")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crear" })).toHaveCount(0);
+  await page.goto("/configuracion/catalogo");
+  await expect(page.getByText("No tienes permiso para administrar el catálogo académico")).toBeVisible();
+});
+
+test("the server's denial of a campus is announced and no form is offered", async ({ page }) => {
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope" ? json(route, 200, scope) : json(route, 403, {})));
+  await page.goto("/configuracion/campus");
+  await expect(failureBox(page)).toContainText("Acceso denegado");
+  await expect(page.getByRole("button", { name: "Crear" })).toHaveCount(0);
+});
+
+test("creating a building and a floor sends idempotent requests scoped by path", async ({ page }) => {
+  let buildings: unknown[] = [];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { structure: { ...emptyStructure, buildings } });
+    if (request.path.endsWith("/buildings")) { buildings = [{ id: id(3), code: "A", name: "Edificio A", floors: [] }]; return json(route, 201, { id: id(3) }); }
+    return json(route, 201, { id: id(4) });
+  });
+  await page.goto("/configuracion/campus");
+  await expect(page.getByText("Zona horaria de la institución: America/Tijuana")).toBeVisible();
+  const form = page.getByRole("form", { name: "Crear edificio" });
+  await form.getByLabel("Código").fill("A");
+  await form.getByLabel("Nombre").fill("Edificio A");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(successBox(page)).toContainText("Guardado");
+  await expect(page.getByRole("listitem").filter({ hasText: "Edificio A" })).toBeVisible();
+  const created = calls.find((call) => call.method === "POST");
+  expect(created).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/buildings`, body: { code: "A", name: "Edificio A" } });
+  expect(created?.key).toBeTruthy();
+  const floor = page.getByRole("form", { name: "Crear piso" });
+  await floor.getByLabel("Edificio").selectOption(id(3));
+  await floor.getByLabel("Nivel (−10 a 200)").fill("0");
+  await floor.getByLabel("Etiqueta").fill("Planta baja");
+  await floor.getByLabel("Accesible").check();
+  await floor.getByRole("button", { name: "Crear" }).click();
+  await expect(successBox(page).last()).toContainText("Guardado");
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts[1]).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/buildings/${id(3)}/floors`, body: { level: 0, label: "Planta baja", accessible: true } });
+  expect(posts[1].key).not.toBe(posts[0].key);
+});
+
+test("a retry after a conflict-free failure reuses the key; a duplicate is explained", async ({ page }) => {
+  let attempts = 0;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { structure: emptyStructure });
+    attempts += 1;
+    return attempts === 1 ? json(route, 503, {}) : json(route, 409, {});
+  });
+  await page.goto("/configuracion/campus");
+  const form = page.getByRole("form", { name: "Crear turno" });
+  await form.getByLabel("Código").fill("AM");
+  await form.getByLabel("Nombre").fill("Matutino");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(failureBox(page)).toContainText("El servicio no está disponible");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(failureBox(page)).toContainText("código o fecha repetidos");
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts).toHaveLength(2);
+  expect(posts[1].key).toBe(posts[0].key);
+});
+
+test("invalid local values are not sent; exception blocks are parsed and sent", async ({ page }) => {
+  const shifts = [{ id: id(5), code: "AM", name: "Matutino", blocks: [] }];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { structure: { ...emptyStructure, shifts } });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/campus");
+  const block = page.getByRole("form", { name: "Crear bloque semanal" });
+  await block.getByLabel("Turno").selectOption(id(5));
+  await block.getByLabel("Día").selectOption("1");
+  await block.getByLabel("Inicio").fill("07:00");
+  await block.getByLabel("Fin").fill("07:50");
+  await block.getByRole("button", { name: "Crear" }).click();
+  await expect(successBox(page)).toContainText("Guardado");
+  expect(calls.find((call) => call.method === "POST")).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/shifts/${id(5)}/blocks`, body: { weekday: 1, start: "07:00", end: "07:50" } });
+  const exception = page.getByRole("form", { name: "Crear excepción fechada" });
+  await exception.getByLabel("Fecha").fill("2027-01-11");
+  await exception.getByLabel("Tipo").selectOption("REPLACE");
+  await exception.getByLabel("Turno").selectOption(id(5));
+  await exception.getByLabel("Motivo").fill("Junta");
+  await exception.getByLabel("Bloques (solo horario sustituto)").fill("9am-10am");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByRole("note")).toContainText("no es válido");
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  await exception.getByLabel("Bloques (solo horario sustituto)").fill("09:00-09:50, 10:00-10:50");
+  await exception.getByRole("button", { name: "Crear" }).click();
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts).toHaveLength(2);
+  expect(posts[1].body).toEqual({ date: "2027-01-11", kind: "REPLACE", reason: "Junta", shiftId: id(5), blocks: [{ start: "09:00", end: "09:50" }, { start: "10:00", end: "10:50" }] });
+});
+
+test("the academic catalog lists levels and creates a grade without a program", async ({ page }) => {
+  const levels = [{ id: id(6), code: "PRIM", name: "Primaria", position: 1, programs: [], grades: [] }];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { levels });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/catalogo");
+  await expect(page.getByText("PRIM", { exact: true })).toBeVisible();
+  const grade = page.getByRole("form", { name: "Crear grado o semestre" });
+  await grade.getByLabel("Nivel").selectOption(id(6));
+  await grade.getByLabel("Código").fill("1");
+  await grade.getByLabel("Nombre").fill("Primero");
+  await grade.getByLabel("Posición (0 a 1000)").fill("1");
+  await grade.getByRole("button", { name: "Crear" }).click();
+  await expect(successBox(page)).toContainText("Guardado");
+  expect(calls.find((call) => call.method === "POST")).toMatchObject({
+    path: `institutions/${id(1)}/academic/levels/${id(6)}/grades`, body: { code: "1", name: "Primero", position: 1, programId: null },
+  });
+});
