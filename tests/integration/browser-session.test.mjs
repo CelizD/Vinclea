@@ -701,7 +701,9 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       const everything = [...auditOne.events, ...secondPage.events];
       assert.ok(everything.some((event) => event.kind === "operation" && event.operation === "structure.update"));
       assert.ok(everything.some((event) => event.kind === "operation" && event.operation === "structure.set_active"));
-      assert.ok(everything.every((event) => !JSON.stringify(event).includes("a-1") && !JSON.stringify(event).includes("p-1")));
+      // Idempotency keys are never exposed: compare whole JSON string values (a substring could match inside a UUID or hash).
+      const usedKeys = ["s-1", "s-2", "s-3", "a-1", "a-2", "a-3", "p-1", "p-2", "p-9", "au-1"];
+      assert.ok(everything.every((event) => Object.values(event).every((value) => !usedKeys.includes(value))));
       assert.equal((await get(auditPath + "?limit=0")).status, 422);
       assert.equal((await get(auditPath + "?cursor=garbage")).status, 422);
       assert.equal((await get(`/institutions/not-a-uuid/structure-audit`)).status, 422);
