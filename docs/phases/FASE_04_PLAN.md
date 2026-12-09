@@ -66,6 +66,10 @@ Issue de seguimiento: #5. Alcance: RF-01.02 a RF-01.05, BR-01, BR-23. Estado: **
 - Las pantallas solo ofrecen formularios cuando el servidor devuelve alcance; una denegación o sesión perdida se anuncia y no se muestran formularios. Reintentar tras un fallo reutiliza la llave de idempotencia; datos editados usan una nueva.
 - Las e2e usan una API simulada: no prueban la integración real navegador–API (pendiente, como en F03). Las listas no están paginadas (se asume volumen pequeño por campus; pendiente si crece).
 
+## Decisión del propietario (2026-12-09)
+
+Los permisos `structure:manage` y `academic-catalog:manage` se aprueban y se asignan al rol `institution-admin` (trigger en `roles` más relleno de roles existentes). Los demás roles no los reciben. Pendiente detectado: el alta no otorga concesiones de campus, por lo que el administrador no ve campus en `/configuracion/campus` hasta que existan `campus_grants`.
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.

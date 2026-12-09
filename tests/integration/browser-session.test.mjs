@@ -541,6 +541,12 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     WHERE i.id=${currentInvitation}::uuid
   `;
   assert.deepEqual(audit,[{accepted:true,status:"ACTIVE",key:"institution-admin",mfa:true}]);
+  // The accepted institution-admin holds the approved F04 permissions and nothing else is implied.
+  assert.deepEqual(await fixtureAdmin.$queryRaw`
+    SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
+    JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
+    WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
+    [{key:"academic-catalog:manage"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);

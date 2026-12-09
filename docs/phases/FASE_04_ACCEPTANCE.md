@@ -30,11 +30,11 @@ Estado: **fase abierta**. Este documento reúne la evidencia disponible; el cier
 - Vigencia del patrón semanal por periodo académico (hoy un patrón por turno).
 - Auditoría de operaciones y denegaciones de estructura (hoy solo queda el historial idempotente; no hay consulta).
 - Paginación de las lecturas y e2e contra la API real con una cuenta institucional (las e2e usan API simulada); sin prueba con lector de pantalla.
-- Asignación de permisos: ningún rol recibe `structure:manage` ni `academic-catalog:manage` automáticamente (ni `institution-admin` al dar de alta). No existe interfaz para asignarlos.
+- Asignación de permisos a roles personalizados: solo `institution-admin` los recibe automáticamente; no existe interfaz para asignarlos a otros roles. Un administrador necesita además concesión sobre cada campus (`campus_grants`), que el alta no crea; no hay interfaz para otorgarla.
 - Espacios (salas, laboratorios) y su administración: corresponde a la fase 5.
 
 ## Decisiones candidatas pendientes de aprobación expresa
-1. Permisos `structure:manage` (campus + concesión) y `academic-catalog:manage` (institución, sin concesión); lectura con el mismo permiso que la gestión.
+1. ~~Permisos `structure:manage` y `academic-catalog:manage`~~ **Aprobados por el propietario (2026-12-09) y asignados al rol `institution-admin`** (al dar de alta o aceptar la invitación, y por relleno de los existentes; migración `20261209060000_institution_admin_permissions`). Siguen siendo candidatos: la lectura con el mismo permiso que la gestión y que `structure:manage` exija concesión de campus.
 2. Toda unidad académica pertenece a un campus.
 3. Una excepción de todo el campus solo cierra el día; los horarios sustitutos son por turno.
 4. El traslape solo se prohíbe dentro del mismo turno y día.
