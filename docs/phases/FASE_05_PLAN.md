@@ -1,6 +1,6 @@
 # FASE 05 — Gestión académica (plan y avance)
 
-Issue de seguimiento: #6. Alcance: RF-02.01 a RF-02.04, RF-03.01 a RF-03.05; BR-02 (periodos borrador/activo/archivado, archivado no editable), BR-03 (baja, no borrado), BR-04, BR-05, BR-06, BR-21. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores).
+Issue de seguimiento: #6. Alcance: RF-02.01 a RF-02.04, RF-03.01 a RF-03.05; BR-02 (periodos borrador/activo/archivado, archivado no editable), BR-03 (baja, no borrado), BR-04, BR-05, BR-06, BR-21. Estado: **cerrada por instrucción expresa del propietario (2026-12-09)** (ver `FASE_05_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar.
 
 Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `academic_groups`) vienen de `20261207062000_academic_catalogs`: RLS activada y forzada, sin permisos para el rol de ejecución; solo se tocan mediante funciones `SECURITY DEFINER` con la misma ruta de autorización que F04 (`structure_begin`, idempotencia, auditoría).
 
@@ -64,4 +64,4 @@ Migración `20261209170000_teacher_assignment_suggestions`; `GET .../requirement
 
 ## Estado de la fase
 
-Las cinco rebanadas están implementadas y probadas; la fase **sigue abierta**. Faltan, fuera de este plan: aprobación de todas las decisiones candidatas por el propietario, un modelo de competencias docente-materia (hoy la sugerencia RF-03.05 solo usa disponibilidad), la edición de grupos entre periodos (copiar/avanzar un periodo), la paginación de lecturas y los permisos para roles distintos de `institution-admin`. Evidencias en `FASE_05_ACCEPTANCE.md`.
+Las cinco rebanadas están implementadas y probadas; la fase **quedó cerrada** por instrucción expresa del propietario el 2026-12-09. Quedan diferidos, fuera de este plan: aprobación de todas las decisiones candidatas por el propietario, un modelo de competencias docente-materia (hoy la sugerencia RF-03.05 solo usa disponibilidad), la edición de grupos entre periodos (copiar/avanzar un periodo), la paginación de lecturas y los permisos para roles distintos de `institution-admin`. Evidencias en `FASE_05_ACCEPTANCE.md`.
