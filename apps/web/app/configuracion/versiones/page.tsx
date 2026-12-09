@@ -4,7 +4,7 @@ import { StructureFailure } from "@/components/structure/notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { structureAction, structureFailureMessage, useResource, type ScopeInstitution } from "@/lib/structure-api";
+import { structureAction, structureFailureMessage, structureRequest, useResource, type ScopeInstitution } from "@/lib/structure-api";
 
 type Version = {
   id: string; name: string; status: "draft" | "published" | "superseded" | "discarded"; revision: number; parentId: string | null; assignments: number; stale: boolean;
@@ -99,7 +99,7 @@ export default function VersionsPage() {
   async function act(path: string, body: unknown, after?: () => void, description = "El cambio") {
     const result = await structureAction<unknown>(`${base}/${path}`, body, attempt.key());
     if (result.ok) { attempt.clear(); setMessage(null); after?.(); refresh(); return; }
-    attempt.clear();
+    if (result.status >= 400 && result.status < 500) attempt.clear(); // a network or server failure keeps the key so the retry is idempotent
     const detailBody = result.body as { violations?: Array<{ code: string }>; complete?: boolean } | null;
     if (result.status === 422 && detailBody?.violations) setMessage(`${description} no se guardó: ${violationText(detailBody.violations) || "el validador lo rechazó"}.${detailBody.complete === false ? " El horario está incompleto: no se publica un horario parcial." : ""}`);
     else if (result.status === 422 && detailBody?.complete === false) setMessage(`${description} no se guardó: el horario está incompleto y no se publica un horario parcial.`);
@@ -183,7 +183,7 @@ export default function VersionsPage() {
               </ul>
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" onClick={async () => { const result = await (await import("@/lib/structure-api")).structureRequest<{ validation: Verdict }>(`${base}/versions/${open.id}/validation`); setMessage(result.ok ? null : structureFailureMessage(result.status)); setVerdict(result.ok ? result.body.validation : null); }}>Validar</Button>
+              <Button type="button" variant="outline" onClick={async () => { const result = await structureRequest<{ validation: Verdict }>(`${base}/versions/${open.id}/validation`); setMessage(result.ok ? null : structureFailureMessage(result.status)); setVerdict(result.ok ? result.body.validation : null); }}>Validar</Button>
               {open.status === "draft" && canPublish && <Button type="button" onClick={() => act(`versions/${open.id}/publication`, { expectedRevision: open.revision }, undefined, "La publicación")}>Publicar</Button>}
             </div>
             {verdict && (
@@ -194,7 +194,7 @@ export default function VersionsPage() {
               <select id="compare" value={compareTo} onChange={async (event) => {
                 setCompareTo(event.target.value); setComparison(null);
                 if (!event.target.value) return;
-                const result = await (await import("@/lib/structure-api")).structureRequest<{ comparison: Comparison }>(`${base}/versions/${open.id}/comparison/${event.target.value}`);
+                const result = await structureRequest<{ comparison: Comparison }>(`${base}/versions/${open.id}/comparison/${event.target.value}`);
                 if (result.ok) setComparison(result.body.comparison); else setMessage(structureFailureMessage(result.status));
               }} className="h-9 w-full rounded-md border bg-background px-3 text-sm">
                 <option value="">Sin comparar</option>
@@ -210,6 +210,7 @@ export default function VersionsPage() {
         </Card>
       )}
       {canView && base && periodId && <Published base={base} periodId={periodId} />}
+      {canView && base && periodId && <Occupancy base={base} periodId={periodId} />}
     </>
   );
 }
@@ -249,9 +250,48 @@ function Published({ base, periodId }: { base: string; periodId: string }) {
                   <option value="">Elige</option>{options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select></label>}
             </div>
+            <ExportLinks label="Exportar horario" href={`/api/v1/${base}/periods/${periodId}/published/export`} query={kind && value ? `&${kind}=${value}` : ""} />
             <ul aria-label="Horario publicado" className="space-y-1 text-sm">
               {(shown?.assignments ?? []).map((row) => <li key={`${row.requirementId}#${row.occurrence}`}>{DAYS[row.weekday]} {hhmm(row.start)}–{hhmm(row.end)} · {row.subject} · {row.groups.join(", ")} · {row.teacher} · {row.space}</li>)}
             </ul>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Downloads render the same authorized query on the server (RF-09.03); printing uses the screen with the navigation hidden. */
+function ExportLinks({ label, href, query }: { label: string; href: string; query: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 print:hidden" role="group" aria-label={label}>
+      <span className="text-sm">{label}:</span>
+      {([["csv", "CSV"], ["xlsx", "Excel"], ["pdf", "PDF"]] as const).map(([format, text]) => (
+        <a key={format} href={`${href}?format=${format}${query}`} download className="rounded-md border px-3 py-1 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2">{text}</a>
+      ))}
+      <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>Imprimir</Button>
+    </div>
+  );
+}
+
+type OccupancySpace = { spaceId: string; code: string; name: string; kind: string; capacity: number; buildingCode: string; buildingName: string; floorLevel: number; sessions: number; minutes: number };
+type OccupancyData = { versionName: string; publishedAt: string; spaces: OccupancySpace[]; totalSessions: number; totalMinutes: number; assignmentsInVersion: number; spacesWithoutUse: number };
+function Occupancy({ base, periodId }: { base: string; periodId: string }) {
+  const data = useResource<{ occupancy: OccupancyData | null }>(`${base}/periods/${periodId}/space-occupancy`);
+  const occupancy = data.data?.occupancy;
+  return (
+    <Card>
+      <CardHeader><CardTitle>Ocupación de espacios (horario publicado)</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <StructureFailure status={data.failure} />
+        {data.data && !occupancy && <p className="text-sm text-muted-foreground">Sin horario publicado: no hay ocupación que reportar.</p>}
+        {occupancy && (
+          <>
+            <p role="status" className="text-sm">Versión «{occupancy.versionName}». {occupancy.totalSessions} de {occupancy.assignmentsInVersion} sesiones de la versión están en espacios · {(occupancy.totalMinutes / 60).toFixed(2)} horas · {occupancy.spacesWithoutUse} espacios sin uso.</p>
+            <ul aria-label="Ocupación por espacio" className="space-y-1 text-sm">
+              {occupancy.spaces.map((space) => <li key={space.spaceId}>{space.buildingCode} · piso {space.floorLevel} · {space.code} ({space.name}) · {space.sessions} sesiones · {(space.minutes / 60).toFixed(2)} h</li>)}
+            </ul>
+            <ExportLinks label="Exportar ocupación" href={`/api/v1/${base}/periods/${periodId}/space-occupancy/export`} query="" />
           </>
         )}
       </CardContent>

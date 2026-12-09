@@ -159,6 +159,14 @@ BEGIN
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, ga, NULL, NULL, NULL, NULL)->'published'->'assignments') <> 2 THEN RAISE EXCEPTION 'by group'; END IF;
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, t1, NULL, NULL, NULL)->'published'->'assignments') <> 4 THEN RAISE EXCEPTION 'by teacher'; END IF;
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, NULL, sp2, NULL, NULL)->'published'->'assignments') <> 1 THEN RAISE EXCEPTION 'by space'; END IF;
+  -- F09 (RF-09.02): occupancy reconciles with the published assignments; a plain member sees nothing.
+  r := public.read_space_occupancy(c.s_admin, c.inst, c.campus_a, p);
+  IF r->>'outcome' <> 'ok' OR (r#>>'{occupancy,totalSessions}')::int <> jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, NULL, NULL, NULL, NULL)->'published'->'assignments')
+     OR (r#>>'{occupancy,totalSessions}')::int <> (r#>>'{occupancy,assignmentsInVersion}')::int THEN RAISE EXCEPTION 'occupancy does not reconcile: %', r; END IF;
+  IF (SELECT sum((oc->>'sessions')::int) FROM jsonb_array_elements(r#>'{occupancy,spaces}') oc) <> (r#>>'{occupancy,totalSessions}')::int THEN RAISE EXCEPTION 'occupancy rows do not add up'; END IF;
+  IF (SELECT (oc->>'sessions')::int FROM jsonb_array_elements(r#>'{occupancy,spaces}') oc WHERE oc->>'spaceId' = sp2::text) <> 1 THEN RAISE EXCEPTION 'occupancy by space'; END IF;
+  IF public.read_space_occupancy(c.s_plain, c.inst, c.campus_a, p)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'occupancy forbidden'; END IF;
+  IF public.read_space_occupancy(c.s_admin, c.inst, c.campus_free, p)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'occupancy campus grant'; END IF;
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, NULL, NULL, sh, NULL)->'published'->'assignments') <> 4 THEN RAISE EXCEPTION 'by shift'; END IF;
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, NULL, NULL, NULL, NULL, prog)->'published'->'assignments') <> 4 THEN RAISE EXCEPTION 'by program'; END IF;
   IF jsonb_array_length(public.read_published_schedule(c.s_admin, c.inst, c.campus_a, p, c.inst, NULL, NULL, NULL, NULL)->'published'->'assignments') <> 0 THEN RAISE EXCEPTION 'unknown group'; END IF;

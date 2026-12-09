@@ -99,3 +99,16 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | BR-12 mismo validador | el API valida con `/v1/validate` antes de persistir | Implementado (candidato) |
 | BR-13, BR-22 publicación nunca parcial | la base recuenta asignaciones = Σ sesiones/semana, exige snapshot sin pendientes y sin instantánea más nueva | Implementado (candidato) |
 | BR-14 inmutabilidad | disparadores en versiones publicadas/reemplazadas; un cambio bifurca | Implementado (candidato) |
+
+## Avance F09 (en curso; ver FASE_09_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-08.01 plantillas | `imports/templates/:kind` (CSV) y `/xlsx`; columnas `codigo,nombre` documentadas; la plantilla pasa por el mismo lector | Implementado (candidato); solo materias y docentes |
+| RF-08.02 cargar, previsualizar, validar | lector CSV seguro (`apps/api/src/imports/csv.ts`), `preview_import_batch`; errores con fila y campo; `import-csv.test.ts`, `import-batches.sql`, HTTP, e2e | Implementado (candidato); `.xlsx` no se lee (diferido) |
+| RF-08.03, BR-24 confirmación atómica y vista previa obsoleta | `confirm_import_batch` con huella del catálogo; todo o nada; nada antes de confirmar | Implementado (candidato) |
+| RF-08.04 historial y reintentos | `import_batches`, `read_import_batches`, idempotencia por clave, un solo lote aplicado por archivo idéntico; sin acceso cruzado | Implementado (candidato) |
+| RF-09.01 horarios por grupo/docente/espacio/carrera/turno | `published/export` con versión y filtros declarados | Implementado (candidato) |
+| RF-09.02 asignación, ubicación y ocupación | `read_space_occupancy`; totales reconciliables con las asignaciones de la versión publicada | Parcial: los pendientes de F06 siguen en la pantalla de uso de espacios |
+| RF-09.03 exportar e imprimir | CSV, XLSX y PDF sin dependencias nuevas; fórmulas neutralizadas; impresión con navegación oculta | Implementado (candidato); PDF básico (Helvetica, sin logotipo) |
+

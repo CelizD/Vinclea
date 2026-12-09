@@ -1,8 +1,8 @@
 import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
-  Param, Patch, Put, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
+  Param, Patch, Put, Post, Query, Req, Res, StreamableFile, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,10 +15,15 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters, parseImportKind, parseImportBody, parseReportFormat, type ReportFormat } from "../structure/input";
+import { reportToCsv } from "../reports/csv";
+import { reportToXlsx, templateToXlsx } from "../reports/xlsx";
+import { reportToPdf } from "../reports/pdf";
+import { occupancyReport, scheduleReport, type OccupancyDoc, type PublishedDoc, type Report } from "../reports/table";
+import { ImportFileError, importTemplateRows, parseImportCsv, type ImportRow } from "../imports/csv";
 import { createSchedulingRunner } from "../scheduling/runner";
 import { applyEdits, EditError, type Placement } from "../scheduling/edits";
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError, record } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -198,6 +203,10 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         setCurriculumEntry(authClient, sessionDigest(secret), t, input, key),
       curriculumActive: (secret: string, t: string, entry: string, active: boolean, key: string) =>
         setCurriculumActive(authClient, sessionDigest(secret), t, entry, active, key),
+      occupancy: (secret: string, t: string, campus: string, period: string) => readSpaceOccupancy(authClient, sessionDigest(secret), t, campus, period),
+      importPreview: (secret: string, t: string, kind: "subject" | "teacher", rows: ImportRow[], key: string) => previewImportBatch(authClient, sessionDigest(secret), t, kind, rows, key),
+      importConfirm: (secret: string, t: string, batch: string, key: string) => confirmImportBatch(authClient, sessionDigest(secret), t, batch, key),
+      importBatches: (secret: string, t: string) => readImportBatches(authClient, sessionDigest(secret), t),
       planning: (secret: string, t: string) => readAcademicPlanning(authClient, sessionDigest(secret), t),
       planningCreate: (secret: string, t: string, kind: PlanningKind, input: ReturnType<typeof parsePlanningItem>, key: string) =>
         createPlanningItem(authClient, sessionDigest(secret), t, kind, input, key),
@@ -990,6 +999,55 @@ export class InstitutionStructureController {
       groupId: filters.groupId ?? null, teacherId: filters.teacherId ?? null, spaceId: filters.spaceId ?? null, shiftId: filters.shiftId ?? null, programId: filters.programId ?? null }));
   }
 
+  // F09: reports (RF-09). Exports render the same authorized query the screens use; nothing is exported without the read permission.
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/published/export")
+  @Header("Cache-Control", "private, no-store")
+  async exportPublishedSchedule(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) res: HeaderWriter) {
+    let filters: ReturnType<typeof parsePublishedFilters>, format: ReportFormat;
+    try { filters = parsePublishedFilters(query ?? {}); format = parseReportFormat(query?.format); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const data = await this.read(cookie, { tenantId, campusId, periodId }, "published", (secret, id) => this.auth.structure.published(secret, id.tenantId, id.campusId, id.periodId, {
+      groupId: filters.groupId ?? null, teacherId: filters.teacherId ?? null, spaceId: filters.spaceId ?? null, shiftId: filters.shiftId ?? null, programId: filters.programId ?? null }));
+    const doc = data.published as (PublishedDoc & { assignments: Array<PublishedDoc["assignments"][number] & { groupIds: string[]; groups: string[]; teacherId: string; spaceId: string }> }) | null;
+    if (!doc) throw new NotFoundException();
+    const first = doc.assignments[0];
+    const labels = [
+      filters.groupId ? `Grupo: ${first?.groups[first.groupIds.indexOf(filters.groupId)] ?? "sin sesiones"}` : "",
+      filters.teacherId ? `Docente: ${first?.teacher ?? "sin sesiones"}` : "",
+      filters.spaceId ? `Espacio: ${first?.space ?? "sin sesiones"}` : "",
+      filters.shiftId ? "Turno seleccionado" : "", filters.programId ? "Carrera seleccionada" : "",
+    ].filter(Boolean);
+    return this.sendReport(scheduleReport(doc, labels), format, "horario-publicado", res);
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/space-occupancy")
+  @Header("Cache-Control", "private, no-store")
+  readSpaceOccupancyOfPeriod(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "occupancy", (secret, id) => this.auth.structure.occupancy(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  @Get("institutions/:tenantId/scheduling/campuses/:campusId/periods/:periodId/space-occupancy/export")
+  @Header("Cache-Control", "private, no-store")
+  async exportSpaceOccupancy(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) res: HeaderWriter) {
+    let format: ReportFormat;
+    try { format = parseReportFormat(query?.format); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const data = await this.read(cookie, { tenantId, campusId, periodId }, "occupancy", (secret, id) => this.auth.structure.occupancy(secret, id.tenantId, id.campusId, id.periodId));
+    if (!data.occupancy) throw new NotFoundException();
+    return this.sendReport(occupancyReport(data.occupancy as unknown as OccupancyDoc), format, "ocupacion-espacios", res);
+  }
+
+  private sendReport(report: Report, format: ReportFormat, base: string, res: HeaderWriter) {
+    const kinds = {
+      csv: { type: "text/csv; charset=utf-8", build: reportToCsv },
+      xlsx: { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", build: reportToXlsx },
+      pdf: { type: "application/pdf", build: reportToPdf },
+    } as const;
+    const kind = kinds[format];
+    res.setHeader("Content-Type", kind.type);
+    res.setHeader("Content-Disposition", `attachment; filename="${base}.${format}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return new StreamableFile(kind.build(report));
+  }
+
   @Get("institutions/:tenantId/spaces/campuses/:campusId")
   @Header("Cache-Control", "private, no-store")
   readSpacesOfCampus(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown) {
@@ -1144,6 +1202,61 @@ export class InstitutionStructureController {
   curriculumActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("entryId") entryId: unknown, @Body() body: unknown) {
     return this.mutate("entry", { cookie, origin, site, key }, { tenantId, entryId }, body, parseActivation,
       (secret, id, input, k) => this.auth.structure.curriculumActive(secret, id.tenantId, id.entryId, input.active, k));
+  }
+
+  // F09: catalog import (RF-08). The CSV is parsed here, validated again by the database and nothing is applied until confirmation.
+  @Get("institutions/:tenantId/imports/batches")
+  @Header("Cache-Control", "private, no-store")
+  listImportBatches(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
+    return this.read(cookie, { tenantId }, "batches", (secret, id) => this.auth.structure.importBatches(secret, id.tenantId));
+  }
+
+  /** Template with the documented columns (RF-08.01). It holds no institution data, so a signed-in session is enough. */
+  @Get("imports/templates/:kind")
+  @Header("Cache-Control", "private, no-store")
+  async importTemplate(@Headers("cookie") cookie: string | undefined, @Param("kind") kind: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let parsed: "subject" | "teacher";
+    try { parsed = parseImportKind(kind); } catch { throw new UnprocessableEntityException(); }
+    const csv = importTemplateRows(parsed).map((cells) => cells.map((cell) => (/[",\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(",")).join("\r\n") + "\r\n";
+    return { template: { kind: parsed, filename: `plantilla-${parsed === "subject" ? "materias" : "docentes"}.csv`, csv } };
+  }
+
+  /** Excel template with the same columns as the CSV one (RF-08.01). The importer reads CSV: save the sheet as «CSV UTF-8». */
+  @Get("imports/templates/:kind/xlsx")
+  @Header("Cache-Control", "private, no-store")
+  async importTemplateWorkbook(@Headers("cookie") cookie: string | undefined, @Param("kind") kind: unknown, @Res({ passthrough: true }) res: HeaderWriter) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let parsed: "subject" | "teacher";
+    try { parsed = parseImportKind(kind); } catch { throw new UnprocessableEntityException(); }
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="plantilla-${parsed === "subject" ? "materias" : "docentes"}.xlsx"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return new StreamableFile(templateToXlsx(parsed === "subject" ? "Materias" : "Docentes", importTemplateRows(parsed)));
+  }
+
+  @Post("institutions/:tenantId/imports/:kind/previews")
+  @Header("Cache-Control", "private, no-store")
+  previewImport(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("kind") kind: unknown, @Body() body: unknown) {
+    let parsedKind: "subject" | "teacher";
+    try { parsedKind = parseImportKind(kind); } catch { throw new UnprocessableEntityException(); }
+    return this.mutate("batch", { cookie, origin, site, key }, { tenantId }, body, parseImportBody, (secret, id, input, k) => {
+      let rows: ImportRow[];
+      try { rows = parseImportCsv(input.csv); } catch (error) {
+        if (error instanceof ImportFileError) throw new UnprocessableEntityException({ error: error.code, row: error.row });
+        throw error;
+      }
+      return this.auth.structure.importPreview(secret, id.tenantId, parsedKind, rows, k);
+    });
+  }
+
+  @Post("institutions/:tenantId/imports/batches/:batchId/confirmation")
+  @Header("Cache-Control", "private, no-store")
+  confirmImport(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("batchId") batchId: unknown, @Body() body: unknown) {
+    return this.mutate("batch", { cookie, origin, site, key }, { tenantId, batchId }, body, (value) => { record(value, []); return {}; },
+      (secret, id, _input, k) => this.auth.structure.importConfirm(secret, id.tenantId, id.batchId, k));
   }
 
   @Post("institutions/:tenantId/academic/planning/:kind")

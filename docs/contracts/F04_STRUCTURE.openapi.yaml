@@ -987,6 +987,78 @@ paths:
         "200": { description: "OK" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /imports/templates/{kind}:
+    get:
+      operationId: importTemplate
+      summary: "CANDIDATE (F09, RF-08.01). kind subjects|teachers. 200 { template { kind, filename, csv } } with the documented columns codigo,nombre; needs only a signed-in session (no institution data)."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /imports/templates/{kind}/xlsx:
+    get:
+      operationId: importTemplateWorkbook
+      summary: "CANDIDATE (F09, RF-08.01). Same columns as an XLSX download (header in row 1). The importer reads CSV only; save the sheet as CSV UTF-8."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/imports/{kind}/previews:
+    post:
+      operationId: previewImport
+      summary: "CANDIDATE (F09, RF-08.02). Body { csv } (UTF-8 text, max 512 KiB and 1000 rows). 422 { error, row } for file problems (too_large, empty, bad_encoding, bad_header, too_many_rows, malformed_quote, column_count); 201 { id, status previewed, totalRows, errorCount, errors [{ row, field, code }] (first 200), canConfirm }. Applies nothing. 409 beyond 20 live previews. Needs academic-planning:manage and Idempotency-Key."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/imports/batches/{batchId}/confirmation:
+    post:
+      operationId: confirmImport
+      summary: "CANDIDATE (F09, RF-08.03, BR-24). Empty body. Atomic: all rows or none. 422 when the batch has errors; 409 when it was already applied, expired, an identical file was applied before, or the catalog changed since the preview (preview again). 201 { id, status applied, createdCount }."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/imports/batches:
+    get:
+      operationId: listImportBatches
+      summary: "CANDIDATE (F09, RF-08.04). Last 50 batches of the institution with status (previewed, applied, expired), totals and errors with row and field; never the rows."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/published/export:
+    get:
+      operationId: exportPublishedSchedule
+      summary: "CANDIDATE (F09, RF-09.01/09.03). Query format csv|xlsx|pdf (required) plus the filters of readPublishedSchedule. Same authorization as the screen (schedule:view); states the version and filters; CSV and XLSX neutralize formula-like cells. 404 without a published version."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/space-occupancy:
+    get:
+      operationId: readSpaceOccupancy
+      summary: "CANDIDATE (F09, RF-09.02). Occupancy and location per space under the published version; totalSessions equals the version's assignments. occupancy is null without a published version. Needs schedule:view."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/scheduling/campuses/{campusId}/periods/{periodId}/space-occupancy/export:
+    get:
+      operationId: exportSpaceOccupancy
+      summary: "CANDIDATE (F09, RF-09.02/09.03). Query format csv|xlsx|pdf (required). 404 without a published version."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:
