@@ -546,7 +546,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"campus:manage"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"campus:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -564,7 +564,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -685,6 +685,32 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await patch(`/academic/levels/${catalogLevelId}`, { code: "PRIM2", name: "Primaria renombrada" }, "p-9")).status, 200);
       assert.equal((await patch(`/academic/levels/${catalogLevelId}`, { code: "PRIM2", name: "X" }, "p-10", { tenant: 3 })).status, 403);
       assert.equal((await patch(`/academic/buildings/${catalogLevelId}`, { code: "Q", name: "X" }, "p-11")).status, 422);
+      // Audit of structure operations: newest first, paginated, institution-scoped, needs structure:audit.
+      const auditPath = `/institutions/${fixture(2)}/structure-audit`;
+      assert.equal((await get(auditPath, "")).status, 401);
+      const firstPage = await get(auditPath + "?limit=5");
+      assert.equal(firstPage.status, 200);
+      const auditOne = await firstPage.json();
+      assert.equal(auditOne.events.length, 5);
+      assert.equal(typeof auditOne.nextCursor, "string");
+      assert.ok(auditOne.events.every((event, index, all) => index === 0 || all[index - 1].at >= event.at));
+      const secondPage = await (await get(`${auditPath}?limit=100&cursor=${encodeURIComponent(auditOne.nextCursor)}`)).json();
+      assert.equal(secondPage.nextCursor, null);
+      const ids = [...auditOne.events, ...secondPage.events].map((event) => event.id);
+      assert.equal(new Set(ids).size, ids.length);
+      const everything = [...auditOne.events, ...secondPage.events];
+      assert.ok(everything.some((event) => event.kind === "operation" && event.operation === "structure.update"));
+      assert.ok(everything.some((event) => event.kind === "operation" && event.operation === "structure.set_active"));
+      assert.ok(everything.every((event) => !JSON.stringify(event).includes("a-1") && !JSON.stringify(event).includes("p-1")));
+      assert.equal((await get(auditPath + "?limit=0")).status, 422);
+      assert.equal((await get(auditPath + "?cursor=garbage")).status, 422);
+      assert.equal((await get(`/institutions/not-a-uuid/structure-audit`)).status, 422);
+      assert.equal((await get(`/institutions/${fixture(3)}/structure-audit`)).status, 403);
+      assert.equal((await get(auditPath, ordinaryCookie)).status, 401);
+      // A denial through the API is recorded and shows up for the auditor.
+      assert.equal((await send("/campuses/" + fixture(5) + "/buildings", { code: "B", name: "Sin concesión" }, "au-1")).status, 403);
+      const afterDenial = await (await get(auditPath + "?limit=5")).json();
+      assert.ok(afterDenial.events.some((event) => event.kind === "denial" && event.operation === "building.create" && event.campusId === fixture(5)));
       // Campus creation: refused without a commercial right, limited by the plan, granted to the creator.
       assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).status, 402);
       await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${fixture(900)}::uuid, 'campus-http', 'Campus HTTP', 1)`;
@@ -714,7 +740,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

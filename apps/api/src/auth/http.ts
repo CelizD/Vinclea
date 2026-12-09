@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -120,6 +120,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         createScheduleBlock(authClient, sessionDigest(secret), t, campus, shift, input, key),
       exception: (secret: string, t: string, campus: string, input: ReturnType<typeof parseCalendarException>, key: string) =>
         createCalendarException(authClient, sessionDigest(secret), t, campus, input.shiftId, input, key),
+      audit: (secret: string, t: string, cursor: { at: string; id: string } | null, size: number) =>
+        readStructureAudit(authClient, sessionDigest(secret), t, cursor, size),
       edit: (secret: string, t: string, campus: string | null, kind: Parameters<typeof updateStructureElement>[4], element: string, input: ReturnType<typeof parseElementEdit>, key: string) =>
         updateStructureElement(authClient, sessionDigest(secret), t, campus, kind, element, input, key),
       setActive: (secret: string, t: string, campus: string | null, kind: Parameters<typeof setStructureActive>[4], element: string, active: boolean, key: string) =>
@@ -542,6 +544,28 @@ export class InstitutionStructureController {
   @Header("Cache-Control", "private, no-store")
   campusStructure(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown) {
     return this.read(cookie, { tenantId, campusId }, "structure", (secret, id) => this.auth.structure.campus(secret, id.tenantId, id.campusId));
+  }
+
+  /** Newest first; `nextCursor` is passed back as `cursor` for the following page. */
+  @Get("institutions/:tenantId/structure-audit")
+  @Header("Cache-Control", "private, no-store")
+  async structureAudit(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Query("cursor") cursor: unknown, @Query("limit") limit: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let tenant: string, at: ReturnType<typeof parseAuditCursor>, size: number;
+    try { tenant = parseInstitutionId(tenantId); at = parseAuditCursor(cursor); size = parsePage(undefined, limit).limit; }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await this.auth.structure.audit(secret, tenant, at ?? null, size).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "ok": {
+        const events = (result.events ?? []) as Array<{ at: string; id: string }>;
+        const last = events[events.length - 1];
+        return { events, nextCursor: result.hasMore && last ? `${new Date(last.at).toISOString()}|${last.id}` : null };
+      }
+      case "forbidden": throw new ForbiddenException();
+      case "invalid": throw new UnprocessableEntityException();
+      default: throw new ServiceUnavailableException();
+    }
   }
 
   @Get("institutions/:tenantId/academic/catalog")

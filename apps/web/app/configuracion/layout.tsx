@@ -5,6 +5,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 const sections = [
   { href: "/configuracion/campus", label: "Estructura del campus" },
   { href: "/configuracion/catalogo", label: "Catálogo académico" },
+  { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 
 export default function ConfigurationLayout({ children }: { children: ReactNode }) {

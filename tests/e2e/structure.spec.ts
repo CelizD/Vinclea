@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -16,7 +16,7 @@ async function mockApi(page: Page, handler: (request: Recorded, route: Route) =>
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const recorded = {
-      method: request.method(), path: new URL(request.url()).pathname.replace("/api/v1/", ""),
+      method: request.method(), path: (({ pathname, search }) => pathname.replace("/api/v1/", "") + search)(new URL(request.url())),
       key: request.headers()["idempotency-key"], body: request.method() === "POST" || request.method() === "PATCH" ? (request.postDataJSON() as unknown) : undefined,
     };
     calls.push(recorded);
@@ -274,5 +274,35 @@ test("invalid edits are not sent", async ({ page }) => {
   await form.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(form.getByRole("alert")).toContainText("no son válidos");
   expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+});
+
+test("the structure audit lists operations and denials and loads more with the server's cursor", async ({ page }) => {
+  const event = (n: number, kind: "operation" | "denial", operation: string) => ({ id: `${kind === "denial" ? "den" : "op"}:${n}`, at: `2026-12-09T04:0${n}:00.000Z`, kind, operation, actorUserId: id(50 + n), campusId: id(2), elementId: kind === "operation" ? id(60 + n) : null });
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.includes("cursor=")) return json(route, 200, { events: [event(1, "operation", "building.create")], nextCursor: null });
+    return json(route, 200, { events: [event(3, "denial", "structure.update"), event(2, "operation", "structure.set_active")], nextCursor: "2026-12-09T04:02:00.000Z|op:2" });
+  });
+  await page.goto("/configuracion/auditoria");
+  await expect(page.getByText("Denegado")).toBeVisible();
+  await expect(page.getByText("Realizado")).toHaveCount(1);
+  await expect(page.getByText("Activar o desactivar")).toBeVisible();
+  await page.getByRole("button", { name: "Cargar más" }).click();
+  await expect(page.getByText("Crear edificio")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cargar más" })).toHaveCount(0);
+  const requested = calls.filter((call) => call.path.startsWith("institutions/")).map((call) => call.path);
+  expect(requested[0]).toBe(`institutions/${id(1)}/structure-audit?limit=25`);
+  expect(requested[1]).toContain(`cursor=${encodeURIComponent("2026-12-09T04:02:00.000Z|op:2")}`);
+});
+
+test("a member without audit permission sees no audit and a server denial is announced", async ({ page }) => {
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope"
+    ? json(route, 200, { institutions: [{ ...scope.institutions[0], canAudit: false }] }) : json(route, 403, {})));
+  await page.goto("/configuracion/auditoria");
+  await expect(page.getByText("No tienes permiso para consultar la auditoría")).toBeVisible();
+  await page.unroute("**/api/v1/**");
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope" ? json(route, 200, scope) : json(route, 403, {})));
+  await page.goto("/configuracion/auditoria");
+  await expect(failureBox(page)).toContainText("Acceso denegado");
 });
 
