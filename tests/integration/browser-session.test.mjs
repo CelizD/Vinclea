@@ -546,7 +546,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"campus:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -564,7 +564,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -713,6 +713,45 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await send("/campuses/" + fixture(5) + "/buildings", { code: "B", name: "Sin concesión" }, "au-1")).status, 403);
       const afterDenial = await (await get(auditPath + "?limit=5")).json();
       assert.ok(afterDenial.events.some((event) => event.kind === "denial" && event.operation === "building.create" && event.campusId === fixture(5)));
+      // F05 slice 1: academic planning catalogs (periods, subjects, teachers) need academic-planning:manage.
+      const planPath = "/academic/planning";
+      assert.equal((await get(`/institutions/${fixture(2)}/academic/planning`, "")).status, 401);
+      assert.equal((await get(`/institutions/${fixture(3)}/academic/planning`)).status, 403);
+      const periodBody = { code: "2027-A", name: "Semestre A", startDate: "2027-02-01", endDate: "2027-06-30" };
+      const periodCreated = await send(`${planPath}/periods`, periodBody, "pl-1");
+      assert.equal(periodCreated.status, 201);
+      const period = await periodCreated.json();
+      assert.equal(period.status, "DRAFT");
+      assert.deepEqual(await (await send(`${planPath}/periods`, periodBody, "pl-1")).json(), period);
+      assert.equal((await send(`${planPath}/periods`, { ...periodBody, name: "Otro" }, "pl-2")).status, 409);
+      assert.equal((await send(`${planPath}/periods`, { ...periodBody, startDate: "2027-07-01" }, "pl-3")).status, 422);
+      assert.equal((await send(`${planPath}/periods`, { code: "X", name: "X" }, "pl-4")).status, 422);
+      assert.equal((await send(`${planPath}/periods`, { ...periodBody, startDate: "2027-02-30" }, "pl-5")).status, 422);
+      assert.equal((await send(`${planPath}/periods`, { ...periodBody, code: "2027-Z" }, "pl-6", { origin: "https://evil.invalid" })).status, 403);
+      assert.equal((await send(`${planPath}/periods`, { ...periodBody, code: "2027-Z" }, "pl-6", { tenant: 3 })).status, 403);
+      assert.equal((await send(`${planPath}/groups`, periodBody, "pl-7")).status, 422);
+      const subjectCreated = await send(`${planPath}/subjects`, { code: "MAT", name: "Matemática" }, "pl-8");
+      assert.equal(subjectCreated.status, 201);
+      const subject = await subjectCreated.json();
+      assert.equal((await send(`${planPath}/subjects`, { code: "MAT", name: "Dup" }, "pl-9")).status, 409);
+      assert.equal((await send(`${planPath}/subjects`, { code: "FIS", name: "Física", startDate: "2027-01-01" }, "pl-10")).status, 422);
+      const teacher = await (await send(`${planPath}/teachers`, { code: "D1", name: "Docente Uno" }, "pl-11")).json();
+      assert.equal((await patch(`${planPath}/subjects/${subject.id}`, { code: "MAT", name: "Matemáticas" }, "pl-12")).status, 200);
+      assert.equal((await patch(`${planPath}/subjects/${teacher.id}`, { code: "Q", name: "Q" }, "pl-13")).status, 404);
+      assert.equal((await send(`${planPath}/subjects/${subject.id}/activation`, { active: false }, "pl-14")).status, 201);
+      assert.equal((await send(`${planPath}/periods/${period.id}/activation`, { active: false }, "pl-15")).status, 422);
+      assert.equal((await send(`${planPath}/periods/${period.id}/status`, { status: "ACTIVE" }, "pl-16")).status, 201);
+      assert.equal((await send(`${planPath}/periods/${period.id}/status`, { status: "DRAFT" }, "pl-17")).status, 409);
+      assert.equal((await send(`${planPath}/periods/${period.id}/status`, { status: "BOGUS" }, "pl-18")).status, 422);
+      assert.equal((await send(`${planPath}/periods/${period.id}/status`, { status: "ARCHIVED" }, "pl-19")).status, 201);
+      assert.equal((await patch(`${planPath}/periods/${period.id}`, { ...periodBody, name: "Editado" }, "pl-20")).status, 409);
+      const planning = await (await get(`/institutions/${fixture(2)}/academic/planning`)).json();
+      assert.equal(planning.planning.periods[0].status, "ARCHIVED");
+      assert.equal(planning.planning.periods[0].startDate, "2027-02-01");
+      assert.equal(planning.planning.subjects[0].active, false);
+      assert.equal(planning.planning.teachers.length, 1);
+      assert.equal((await get(`/institutions/${fixture(2)}/academic/planning`, ordinaryCookie)).status, 401);
+      assert.equal((await get("/me/structure-scope").then((r) => r.json())).institutions[0].canPlan, true);
       // Campus creation: refused without a commercial right, limited by the plan, granted to the creator.
       assert.equal((await send("/campuses", { code: "NUEVO", name: "Campus Nuevo" }, "c-1")).status, 402);
       await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${fixture(900)}::uuid, 'campus-http', 'Campus HTTP', 1)`;
@@ -742,7 +781,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

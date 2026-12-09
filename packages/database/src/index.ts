@@ -163,6 +163,35 @@ export async function readStructureAudit(client: PrismaClient, digest: string, t
   return rows[0]?.result;
 }
 
+// F05: academic planning catalogs (periods, subjects, teachers). Dates are YYYY-MM-DD; dates only for periods.
+export type PlanningKind = "period" | "subject" | "teacher";
+type PlanningResult = { outcome: StructureOutcome; item?: Prisma.JsonValue };
+
+export async function createPlanningItem(client: PrismaClient, digest: string, tenantId: string, kind: PlanningKind, input: { code: string; name: string; startDate: string | null; endDate: string | null }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: PlanningResult }>>`SELECT public.create_planning_item(${digest}, ${tenantId}::uuid, ${kind}, ${input.code}, ${input.name}, ${input.startDate}::date, ${input.endDate}::date, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function updatePlanningItem(client: PrismaClient, digest: string, tenantId: string, kind: PlanningKind, itemId: string, input: { code: string; name: string; startDate: string | null; endDate: string | null }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: PlanningResult }>>`SELECT public.update_planning_item(${digest}, ${tenantId}::uuid, ${kind}, ${itemId}::uuid, ${input.code}, ${input.name}, ${input.startDate}::date, ${input.endDate}::date, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setPlanningActive(client: PrismaClient, digest: string, tenantId: string, kind: "subject" | "teacher", itemId: string, active: boolean, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: PlanningResult }>>`SELECT public.set_planning_active(${digest}, ${tenantId}::uuid, ${kind}, ${itemId}::uuid, ${active}::boolean, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function setPeriodStatus(client: PrismaClient, digest: string, tenantId: string, periodId: string, status: "DRAFT" | "ACTIVE" | "ARCHIVED", requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: PlanningResult }>>`SELECT public.set_period_status(${digest}, ${tenantId}::uuid, ${periodId}::uuid, ${status}, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readAcademicPlanning(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; planning?: Prisma.JsonValue } }>>`SELECT public.read_academic_planning(${digest}, ${tenantId}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
 // F04: academic structure operations (levels, programs, grades, campus units).
 export async function createAcademicLevel(client: PrismaClient, digest: string, tenantId: string, input: { code: string; name: string; position: number }, requestKey: string) {
   const rows = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; level?: Prisma.JsonValue } }>>`SELECT public.create_academic_level(${digest}, ${tenantId}::uuid, ${input.code}, ${input.name}, ${input.position}::integer, ${requestKey}) AS result`;

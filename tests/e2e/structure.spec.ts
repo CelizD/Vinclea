@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -306,3 +306,70 @@ test("a member without audit permission sees no audit and a server denial is ann
   await expect(failureBox(page)).toContainText("Acceso denegado");
 });
 
+
+test("academic planning: periods advance only forward, subjects and teachers are deactivated, never deleted", async ({ page }) => {
+  let planning = {
+    periods: [{ id: id(70), code: "2027-A", name: "Semestre A", startDate: "2027-02-01", endDate: "2027-06-30", status: "DRAFT" }],
+    subjects: [{ id: id(71), code: "MAT", name: "Matemática", active: true }],
+    teachers: [{ id: id(72), code: "D1", name: "Docente Uno", active: true }],
+  };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { planning });
+    if (request.path.endsWith("/status")) { planning = { ...planning, periods: [{ ...planning.periods[0], status: (request.body as { status: string }).status }] }; return json(route, 201, {}); }
+    if (request.path.endsWith("/activation")) { planning = { ...planning, subjects: [{ ...planning.subjects[0], active: false }] }; return json(route, 201, {}); }
+    return json(route, 201, { id: id(73) });
+  });
+  await page.goto("/configuracion/planificacion");
+  const periodItem = page.getByRole("listitem").filter({ hasText: "2027-A — Semestre A" });
+  await expect(periodItem).toContainText("Borrador");
+  await expect(page.getByRole("button", { name: "Archivar periodo 2027-A" })).toBeVisible();
+  await page.getByRole("button", { name: "Activar periodo 2027-A" }).click();
+  await expect(periodItem).toContainText("Activo");
+  await expect(page.getByRole("button", { name: "Activar periodo 2027-A" })).toHaveCount(0);
+  const status = calls.filter((call) => call.path.endsWith("/status"));
+  expect(status).toHaveLength(1);
+  expect(status[0].path).toBe(`institutions/${id(1)}/academic/planning/periods/${id(70)}/status`);
+  expect(status[0].body).toEqual({ status: "ACTIVE" });
+  expect(status[0].key).toBeTruthy();
+  await page.getByRole("button", { name: "Archivar periodo 2027-A" }).click();
+  await expect(periodItem).toContainText("Archivado");
+  await expect(page.getByRole("button", { name: "Editar periodo 2027-A" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Archivar periodo|Activar periodo/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Desactivar materia MAT" }).click();
+  await expect(page.getByText("Matemática").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reactivar materia MAT" })).toBeVisible();
+  // Creating a period sends dates, a subject only code and name.
+  await page.getByRole("form", { name: "Crear periodo" }).getByLabel("Código").fill("2027-B");
+  await page.getByRole("form", { name: "Crear periodo" }).getByLabel("Nombre").fill("Semestre B");
+  await page.getByRole("form", { name: "Crear periodo" }).getByLabel("Inicio").fill("2027-08-01");
+  await page.getByRole("form", { name: "Crear periodo" }).getByLabel("Fin").fill("2027-01-01");
+  await page.getByRole("form", { name: "Crear periodo" }).getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST" && call.path.endsWith("/periods"))).toHaveLength(0);
+  await page.getByRole("form", { name: "Crear periodo" }).getByLabel("Fin").fill("2027-12-15");
+  await page.getByRole("form", { name: "Crear periodo" }).getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/periods")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/periods"))?.body).toEqual({ code: "2027-B", name: "Semestre B", startDate: "2027-08-01", endDate: "2027-12-15" });
+  await page.getByRole("form", { name: "Crear docente" }).getByLabel("Código").fill("D2");
+  await page.getByRole("form", { name: "Crear docente" }).getByLabel("Nombre").fill("Docente Dos");
+  await page.getByRole("form", { name: "Crear docente" }).getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/teachers")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/teachers"))?.body).toEqual({ code: "D2", name: "Docente Dos" });
+});
+
+test("academic planning is hidden without the permission and a conflict is explained", async ({ page }) => {
+  await mockApi(page, (request, route) => (request.path === "me/structure-scope"
+    ? json(route, 200, { institutions: [{ ...scope.institutions[0], canPlan: false }] }) : json(route, 403, {})));
+  await page.goto("/configuracion/planificacion");
+  await expect(page.getByText("No tienes permiso para administrar la planificación académica")).toBeVisible();
+  await page.unroute("**/api/v1/**");
+  await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { planning: { periods: [{ id: id(70), code: "P", name: "P", startDate: "2027-02-01", endDate: "2027-06-30", status: "ACTIVE" }], subjects: [], teachers: [] } });
+    return json(route, 409, {});
+  });
+  await page.goto("/configuracion/planificacion");
+  await page.getByRole("button", { name: "Archivar periodo P" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "choca con lo existente" })).toBeVisible();
+});

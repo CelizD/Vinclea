@@ -5,27 +5,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { structureFailureMessage, structureRequest } from "@/lib/structure-api";
 
-type Initial = { code?: string; name: string; accessible?: boolean };
+type Initial = { code?: string; name: string; accessible?: boolean; startDate?: string; endDate?: string };
 
 /**
  * Inline editor for the name and code of one structure element (floors: label and accessibility).
  * The server authorizes and validates; a retry with the same values reuses the idempotency key.
  */
-export function EditElement({ path, label, initial, floor = false, onDone }: { path: string; label: string; initial: Initial; floor?: boolean; onDone: () => void }) {
+export function EditElement({ path, label, initial, floor = false, period = false, onDone }: { path: string; label: string; initial: Initial; floor?: boolean; period?: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState(initial.code ?? "");
   const [name, setName] = useState(initial.name);
   const [accessible, setAccessible] = useState(initial.accessible ?? false);
+  const [startDate, setStartDate] = useState(initial.startDate ?? "");
+  const [endDate, setEndDate] = useState(initial.endDate ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<number | null>(null);
   const last = useRef<{ fingerprint: string; key: string } | null>(null);
 
-  function start() { setCode(initial.code ?? ""); setName(initial.name); setAccessible(initial.accessible ?? false); setFailure(null); setOpen(true); }
+  function start() { setCode(initial.code ?? ""); setName(initial.name); setAccessible(initial.accessible ?? false); setStartDate(initial.startDate ?? ""); setEndDate(initial.endDate ?? ""); setFailure(null); setOpen(true); }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const body = floor ? { label: name.trim(), accessible } : { code: code.trim(), name: name.trim() };
-    if ((!floor && code.trim() === "") || name.trim() === "") { setFailure(422); return; }
+    const body = floor ? { label: name.trim(), accessible } : period ? { code: code.trim(), name: name.trim(), startDate, endDate } : { code: code.trim(), name: name.trim() };
+    if ((!floor && code.trim() === "") || name.trim() === "" || (period && (startDate === "" || endDate === ""))) { setFailure(422); return; }
     const fingerprint = JSON.stringify(body);
     if (last.current?.fingerprint !== fingerprint) last.current = { fingerprint, key: crypto.randomUUID() };
     setBusy(true); setFailure(null);
@@ -47,6 +49,18 @@ export function EditElement({ path, label, initial, floor = false, onDone }: { p
         <Label htmlFor={`name-${path}`}>{floor ? "Etiqueta" : "Nombre"}</Label>
         <Input id={`name-${path}`} value={name} maxLength={floor ? 100 : 200} onChange={(event) => setName(event.target.value)} />
       </div>
+      {period && (
+        <>
+          <div className="space-y-1.5">
+            <Label htmlFor={`start-${path}`}>Inicio</Label>
+            <Input id={`start-${path}`} type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`end-${path}`}>Fin</Label>
+            <Input id={`end-${path}`} type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+          </div>
+        </>
+      )}
       {floor && (
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <input type="checkbox" checked={accessible} onChange={(event) => setAccessible(event.target.checked)} /> Accesible

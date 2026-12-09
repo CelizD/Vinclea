@@ -54,3 +54,10 @@ Estado a 2026-12-09, rama `ccr-e0dca64b-f4h5rj`, sin integrar en `main`. «Imple
 
 El cierre de F04 requiere autorización expresa del propietario; este avance no aprueba las decisiones candidatas ni resuelve los pendientes de la tabla.
 
+
+## Avance F05 (borrador, sin cerrar)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-02.01/.02, BR-02, BR-03 (periodos, materias, docentes) | migración `20261209120000_academic_planning_catalogs`, `tests/integration/academic-planning.sql`, HTTP, e2e `/configuracion/planificacion` | Rebanada 1 hecha; decisiones candidatas sin aprobar |
+| RF-02.03/.04, RF-03.01–.05, BR-04/05/06/21 | — | Pendiente (rebanadas 2–5, ver `FASE_05_PLAN.md`) |

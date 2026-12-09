@@ -108,3 +108,30 @@ export function parseElementEdit(kind: string, body: unknown): { code: string | 
   const input = parseCodeName(body);
   return { code: input.code, name: input.name, accessible: null };
 }
+
+const planningKinds = { periods: "period", subjects: "subject", teachers: "teacher" } as const;
+
+export function parsePlanningKind(value: unknown) {
+  if (typeof value === "string" && Object.hasOwn(planningKinds, value)) return planningKinds[value as keyof typeof planningKinds];
+  return fail("Invalid planning kind");
+}
+
+/** F05: periods take { code, name, startDate, endDate }; subjects and teachers { code, name }. */
+export function parsePlanningItem(kind: "period" | "subject" | "teacher", body: unknown): { code: string; name: string; startDate: string | null; endDate: string | null } {
+  if (kind !== "period") return { ...parseCodeName(body), startDate: null, endDate: null };
+  const input = record(body, ["code", "name", "startDate", "endDate"]);
+  const startDate = isoDate(input.startDate, "startDate");
+  const endDate = isoDate(input.endDate, "endDate");
+  if (endDate < startDate) fail("endDate");
+  return { code: code(input.code), name: name(input.name), startDate, endDate };
+}
+
+export function parsePeriodStatus(body: unknown): { status: "DRAFT" | "ACTIVE" | "ARCHIVED" } {
+  const input = record(body, ["status"]);
+  if (input.status !== "DRAFT" && input.status !== "ACTIVE" && input.status !== "ARCHIVED") return fail("status");
+  return { status: input.status };
+}
+
+export function parsePlanningActivationKind(kind: "period" | "subject" | "teacher"): "subject" | "teacher" {
+  return kind === "period" ? fail("Invalid planning kind") : kind;
+}
