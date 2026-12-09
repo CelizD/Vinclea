@@ -23,7 +23,7 @@ Estado: **fase abierta**. Este documento reúne la evidencia disponible; el cier
 - Un defecto real (trigger diferido de excepciones con el rol de quien llama) lo encontró la prueba HTTP y quedó corregido y cubierto.
 
 ## Alcance diferido (deuda abierta, no resuelta)
-- **Administrar campus** (RF-01.02): crear campus está implementado (permiso `campus:manage` para `institution-admin`, concesión automática al creador y límite `campuses` del plan, `campus-creation.sql`); faltan editar y desactivar. Sin una suscripción `trial`/`active` con el derecho `campuses` la creación se rechaza (402), por lo que depende de la activación de F11 o de aprovisionamiento manual en base de datos.
+- **Administrar campus** (RF-01.02): crear campus está implementado (permiso `campus:manage` para `institution-admin`, concesión automática al creador y límite `campuses` del plan, `campus-creation.sql`); faltan editar y desactivar. El primer campus se puede crear sin suscripción (gracia aprobada por el propietario); desde el segundo se exige una suscripción `trial`/`active` con el derecho `campuses` (402 en caso contrario), que depende de la activación de F11 o de aprovisionamiento manual.
 - **Editar, desactivar y eliminar** cualquier elemento; hoy solo se crea.
 - **Nomenclaturas** configurables (RF-01.03): el nombre del grado o semestre es una etiqueta libre; no existe catálogo de nomenclaturas ni plantillas por tipo de institución.
 - **Días lectivos y festivos** (RF-01.04): se expresan con el patrón semanal y excepciones `NO_CLASSES`; no hay calendario anual ni importación de festivos.

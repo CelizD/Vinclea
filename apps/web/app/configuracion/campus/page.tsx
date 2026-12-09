@@ -70,7 +70,7 @@ export default function CampusStructurePage() {
       </Card>
       {institution?.canCreateCampus && (
         <CreateForm title="Crear campus" path={`institutions/${institution.id}/campuses`} onDone={scope.reload}
-          hint="El campus que crees se te concede automáticamente. El plan de la institución limita cuántos campus puedes crear."
+          hint="El campus que crees se te concede automáticamente. El primer campus se puede crear sin suscripción activa; los siguientes dependen del plan de la institución y de su límite."
           fields={[{ name: "code", label: "Código", maxLength: 40 }, { name: "name", label: "Nombre", maxLength: 200 }]}
           build={(v: Values) => ({ code: v.code, name: v.name })} />
       )}
