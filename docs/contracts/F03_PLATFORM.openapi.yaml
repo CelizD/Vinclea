@@ -51,6 +51,50 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/invitations/{id}/reissue:
+    post:
+      operationId: reissueInstitutionInvitation
+      summary: Replace the latest unaccepted invitation with a new seven-day invitation for the same verified email.
+      description: Requires the onboarding manager grant, verified MFA, trusted origin and idempotency key. Replays return the original outcome. An accepted or superseded invitation cannot be changed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Lifecycle action recorded atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/invitations/{id}/revoke:
+    post:
+      operationId: revokeInstitutionInvitation
+      summary: Revoke the latest unaccepted invitation without activating the institution.
+      description: Requires the onboarding manager grant, verified MFA, trusted origin and idempotency key. Replays return the original outcome. An accepted or superseded invitation cannot be changed.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Lifecycle action recorded atomically.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationActionResult" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
   /invitations/{id}/accept:
     post:
       operationId: acceptInstitutionInvitation
@@ -288,6 +332,14 @@ components:
         name: { type: string, minLength: 1 }
         timezone: { type: string, description: IANA time zone identifier. }
         status: { $ref: "#/components/schemas/InstitutionStatus" }
+    InvitationActionResult:
+      type: object
+      additionalProperties: false
+      required: [invitationId, previousInvitationId, status]
+      properties:
+        invitationId: { type: string, format: uuid }
+        previousInvitationId: { type: ["string", "null"], format: uuid }
+        status: { type: string, enum: [PENDING, REVOKED] }
     OnboardingRequest:
       type: object
       additionalProperties: false
@@ -389,7 +441,7 @@ components:
         actorUserId: { type: string, format: uuid }
         operation:
           type: string
-          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read]
+          enum: [catalog.read, institution.onboard, institution.edit, institution.status, plan.publish, subscription.create, subscription.read, audit.read, invitation.manage, invitation.reissue, invitation.revoke]
         outcome:
           type: string
           description: applied, or denied:permission, denied:mfa_required, denied:origin.

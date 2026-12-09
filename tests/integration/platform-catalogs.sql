@@ -132,6 +132,7 @@ DO $onboarding_privileges$
 BEGIN
   IF has_function_privilege(current_user,'public.onboard_institution(text,text,text,text,text,text)','EXECUTE')
     OR has_function_privilege(current_user,'public.accept_institution_invitation(text,uuid)','EXECUTE')
+    OR has_function_privilege(current_user,'public.manage_institution_invitation(text,uuid,text,text)','EXECUTE')
     OR has_table_privilege(current_user,'public.institution_invitations','SELECT') THEN
     RAISE EXCEPTION 'Runtime can access onboarding';
   END IF;
@@ -168,6 +169,26 @@ BEGIN
   IF public.enroll_invited_identity('https://id.example.invalid','attacker','invite@example.invalid') IS NOT NULL THEN
     RAISE EXCEPTION 'Existing account linked by email'; END IF;
 END $expired$;
+DO $lifecycle$
+DECLARE original uuid := current_setting('vinclea.test_invite_id')::uuid; result jsonb; renewed uuid;
+BEGIN
+  IF has_table_privilege(current_user,'public.institution_invitation_actions','INSERT')
+    OR has_column_privilege(current_user,'public.institution_invitations','revoked_at','UPDATE')
+  THEN RAISE EXCEPTION 'Auth has direct lifecycle write privileges'; END IF;
+  IF public.manage_institution_invitation(repeat('c',64),original,'reissue','rotate')->>'outcome' <> 'forbidden'
+    OR public.manage_institution_invitation(repeat('d',64),original,'revoke','revoke')->>'outcome' <> 'forbidden'
+  THEN RAISE EXCEPTION 'Lifecycle authorization failed'; END IF;
+  result := public.manage_institution_invitation(repeat('b',64),original,'reissue','rotate');
+  renewed := (result->>'invitationId')::uuid;
+  IF result->>'outcome' IS DISTINCT FROM 'ok' OR renewed IS NULL OR renewed=original THEN
+    RAISE EXCEPTION 'Expired invitation not replaced: %',result; END IF;
+  IF public.accept_institution_invitation(repeat('d',64),original)->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Replaced invitation accepted'; END IF;
+  IF public.manage_institution_invitation(repeat('b',64),renewed,'revoke','cancel')->>'outcome' <> 'ok' THEN
+    RAISE EXCEPTION 'Revocation failed'; END IF;
+  IF public.accept_institution_invitation(repeat('d',64),renewed)->>'outcome' <> 'conflict' THEN
+    RAISE EXCEPTION 'Revoked invitation accepted'; END IF;
+END $lifecycle$;
 RESET ROLE;
 -- Plan version publication (F03): permission, MFA, validation, versioning, idempotency.
 INSERT INTO public.users(id,email_normalized,status) VALUES ('00000000-0000-4000-8000-000000000035','plan-outsider@example.invalid','ACTIVE');
@@ -451,6 +472,26 @@ BEGIN
 END $audit_denied$;
 RESET ROLE;
 INSERT INTO public.platform_audit_readers(user_id) VALUES ('00000000-0000-4000-8000-000000000033');
+-- A reissue: the first invitation of a tenant is revoked and superseded by a new one, with its action record.
+DO $audit_reissue_setup$
+DECLARE first_invitation uuid; second_invitation uuid := gen_random_uuid();
+BEGIN
+  -- Earlier lifecycle tests may already have reissued an invitation; create one only if none exists.
+  IF EXISTS (SELECT 1 FROM public.institution_invitation_actions WHERE action = 'reissue') THEN
+    PERFORM set_config('vinclea.test_reissued', (SELECT invitation_id::text FROM public.institution_invitation_actions WHERE action = 'reissue' ORDER BY created_at LIMIT 1), true);
+    RETURN;
+  END IF;
+  SELECT id INTO first_invitation FROM public.institution_invitations WHERE administrator_email = 'invite@example.invalid' AND supersedes_id IS NULL;
+  IF first_invitation IS NULL THEN RAISE EXCEPTION 'Fixture invitation missing'; END IF;
+  UPDATE public.institution_invitations SET revoked_at = now(), revoked_by = '00000000-0000-4000-8000-000000000033' WHERE id = first_invitation;
+  INSERT INTO public.institution_invitations (id, tenant_id, created_by, administrator_email, idempotency_key, requested, result, expires_at, supersedes_id)
+    SELECT second_invitation, tenant_id, '00000000-0000-4000-8000-000000000033', administrator_email, 'reissue-secret-key', requested, result, now() + interval '7 days', first_invitation
+    FROM public.institution_invitations WHERE id = first_invitation;
+  INSERT INTO public.institution_invitation_actions (actor_id, request_key, invitation_id, action, result)
+    VALUES ('00000000-0000-4000-8000-000000000033', 'reissue-secret-key', second_invitation, 'reissue', '{}'::jsonb);
+  PERFORM set_config('vinclea.test_reissued', second_invitation::text, true);
+END $audit_reissue_setup$;
+SELECT set_config('vinclea.test_onboard_count', (SELECT count(*) FROM public.institution_invitations WHERE supersedes_id IS NULL)::text, true);
 SET LOCAL ROLE vinclea_auth;
 DO $audit_read$
 DECLARE everything jsonb; page jsonb; seen text[] := '{}'; whole text[]; cursor_text text; at_value timestamptz; id_value text; total integer;
@@ -464,6 +505,15 @@ BEGIN
   everything := public.read_platform_audit(repeat('b',64),NULL,NULL,100);
   total := jsonb_array_length(everything->'items');
   IF total < 6 OR everything->>'nextCursor' IS NOT NULL THEN RAISE EXCEPTION 'Unexpected audit %', everything; END IF;
+  -- A reissue is its own action, targets the new invitation, and is not counted as another onboarding.
+  IF (SELECT count(*) FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'institution.onboard') <>
+     current_setting('vinclea.test_onboard_count')::bigint THEN
+    RAISE EXCEPTION 'Reissued invitation counted as onboarding: %', everything; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'invitation.reissue'
+      AND i->>'outcome' = 'applied' AND i->>'targetId' = current_setting('vinclea.test_reissued')) THEN
+    RAISE EXCEPTION 'Reissue missing from audit: %', everything; END IF;
+  IF position('reissue-secret-key' in everything::text) > 0 OR everything::text ~ 'invitation\.(reissue|revoke):[0-9a-f-]{36}:[^0-9a-f"]' THEN
+    RAISE EXCEPTION 'Audit leaks an invitation request key'; END IF;
   -- Applied actions and denials both appear; sensitive values never do.
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'plan.publish' AND i->>'outcome' = 'applied')
     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(everything->'items') i WHERE i->>'operation' = 'subscription.create' AND i->>'outcome' = 'applied')

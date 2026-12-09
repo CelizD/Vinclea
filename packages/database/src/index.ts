@@ -103,7 +103,7 @@ export async function createPlatformPlanVersion(client: PrismaClient, digest: st
   return rows[0]?.result;
 }
 
-export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "audit.read";
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "audit.read" | "invitation.manage";
 
 /** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
 export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {
@@ -121,5 +121,10 @@ export async function enrollInvitedIdentity(client: PrismaClient, issuer: string
 }
 export async function acceptInstitutionInvitation(client: PrismaClient, digest: string, id: string) {
   const rows = await client.$queryRaw<Array<{result: {outcome: string; institution?: Prisma.JsonValue}}>>`SELECT public.accept_institution_invitation(${digest}, ${id}::uuid) AS result`;
+  return rows[0]?.result;
+}
+
+export async function manageInstitutionInvitation(client: PrismaClient, digest: string, id: string, action: "reissue" | "revoke", key: string) {
+  const rows = await client.$queryRaw<Array<{result: {outcome: string; invitationId?: string; previousInvitationId?: string | null; status?: "PENDING" | "REVOKED"}}>>`SELECT public.manage_institution_invitation(${digest}, ${id}::uuid, ${action}, ${key}) AS result`;
   return rows[0]?.result;
 }

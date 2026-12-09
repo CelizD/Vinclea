@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, PlatformInputError } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -73,6 +73,8 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
     },
     onboard: (secret: string, input: ReturnType<typeof parseOnboarding>, key: string) =>
       onboardInstitution(authClient, sessionDigest(secret), input, key),
+    manageInvitation: (secret: string, id: string, action: ReturnType<typeof parseInvitationAction>, key: string) =>
+      manageInstitutionInvitation(authClient, sessionDigest(secret), id, action, key),
     acceptInvitation: (secret: string, id: string) =>
       acceptInstitutionInvitation(authClient, sessionDigest(secret), id),
     findCampus: (userId: string, tenantId: string, campusId: string) =>
@@ -254,6 +256,42 @@ export class PlatformCatalogController {
       case "conflict": throw new ConflictException();
       case "invalid": throw new UnprocessableEntityException();
       case "ok": return { institution: result.institution, invitationId: result.invitationId };
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
+  @Post("invitations/:id/:action")
+  @HttpCode(200)
+  @Header("Cache-Control", "private, no-store")
+  async manageInvitation(
+    @Headers("cookie") cookie: string | undefined,
+    @Headers("origin") origin: string | undefined,
+    @Headers("sec-fetch-site") site: string | undefined,
+    @Headers("idempotency-key") requestKey: unknown,
+    @Param("id") id: unknown,
+    @Param("action") action: unknown,
+    @Body() body: unknown,
+  ) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(origin, this.auth.origin, site)) return this.deny(secret, "invitation.manage", null, "origin");
+    let target: string, key: string, operation: ReturnType<typeof parseInvitationAction>;
+    try {
+      target = parseInstitutionId(id);
+      key = parseIdempotencyKey(requestKey);
+      operation = parseInvitationAction(action, body);
+    } catch (error) {
+      if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
+      throw error;
+    }
+    const result = await this.auth.manageInvitation(secret, target, operation, key)
+      .catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": return this.deny(secret, "invitation.manage", target, "permission");
+      case "missing": throw new NotFoundException();
+      case "conflict": throw new ConflictException();
+      case "invalid": throw new UnprocessableEntityException();
+      case "ok": return { invitationId: result.invitationId, previousInvitationId: result.previousInvitationId, status: result.status };
       default: throw new ServiceUnavailableException();
     }
   }
