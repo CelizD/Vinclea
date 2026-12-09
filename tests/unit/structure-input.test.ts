@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  parseBlock, parseCalendarException, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
+  parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -56,5 +56,20 @@ describe("F04 structure input", () => {
       { ...replace, blocks: Array.from({ length: 31 }, () => ({ start: "09:00", end: "09:50" })) },
       { ...replace, blocks: [{ start: "09:00", end: "09:50", x: 1 }] }, { ...closure, reason: " " }, { ...closure, shiftId: undefined },
     ]) expect(() => parseCalendarException(bad)).toThrow(PlatformInputError);
+  });
+
+  it("parses activation requests and element kinds", () => {
+    expect(parseActivation({ active: false })).toEqual({ active: false });
+    expect(parseActivation({ active: true })).toEqual({ active: true });
+    for (const bad of [{}, { active: "true" }, { active: null }, { active: 1 }, { active: true, x: 1 }, [], null, "x"])
+      expect(() => parseActivation(bad)).toThrow(PlatformInputError);
+    expect(parseCampusKind("buildings")).toBe("building");
+    expect(parseCampusKind("shifts")).toBe("shift");
+    expect(parseAcademicKind("grades")).toBe("grade");
+    // Campuses are deliberately not deactivable here; catalog kinds are not campus kinds.
+    for (const bad of ["campuses", "levels", "building", "__proto__", "constructor", "", 3, null])
+      expect(() => parseCampusKind(bad)).toThrow(PlatformInputError);
+    for (const bad of ["buildings", "campuses", "level", "toString", "", 3, undefined])
+      expect(() => parseAcademicKind(bad)).toThrow(PlatformInputError);
   });
 });

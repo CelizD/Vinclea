@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { ActivationToggle } from "@/components/structure/activation-toggle";
 import { CreateForm, type Values } from "@/components/structure/create-form";
 import { StructureFailure } from "@/components/structure/notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,9 +9,9 @@ import { useResource, type ScopeInstitution } from "@/lib/structure-api";
 
 type Structure = {
   campus: { id: string; code: string; name: string };
-  buildings: Array<{ id: string; code: string; name: string; floors: Array<{ id: string; level: number; label: string; accessible: boolean }> }>;
-  units: Array<{ id: string; code: string; name: string; parentId: string | null }>;
-  shifts: Array<{ id: string; code: string; name: string; blocks: Array<{ id: string; weekday: number; start: string; end: string }> }>;
+  buildings: Array<{ id: string; code: string; name: string; active: boolean; floors: Array<{ id: string; level: number; label: string; accessible: boolean; active: boolean }> }>;
+  units: Array<{ id: string; code: string; name: string; parentId: string | null; active: boolean }>;
+  shifts: Array<{ id: string; code: string; name: string; active: boolean; blocks: Array<{ id: string; weekday: number; start: string; end: string }> }>;
   exceptions: Array<{ id: string; date: string; kind: "NO_CLASSES" | "REPLACE"; reason: string; shiftId: string | null; blocks: Array<{ start: string; end: string }> }>;
 };
 const WEEKDAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -83,9 +84,14 @@ export default function CampusStructurePage() {
               {view.buildings.length === 0 ? <p className="text-sm text-muted-foreground">Sin edificios.</p> : (
                 <ul className="space-y-2 text-sm">
                   {view.buildings.map((building) => (
-                    <li key={building.id}><strong>{building.code}</strong> — {building.name}
+                    <li key={building.id} className={building.active ? "" : "opacity-60"}><strong>{building.code}</strong> — {building.name}{building.active ? "" : " (inactivo)"}
+                      <ActivationToggle path={`${base}/buildings/${building.id}/activation`} active={building.active} name={`edificio ${building.code}`} onDone={structure.reload} />
                       <ul className="ml-4 list-disc">
-                        {building.floors.map((floor) => <li key={floor.id}>Nivel {floor.level}: {floor.label}{floor.accessible ? " (accesible)" : ""}</li>)}
+                        {building.floors.map((floor) => (
+                          <li key={floor.id} className={floor.active ? "" : "opacity-60"}>Nivel {floor.level}: {floor.label}{floor.accessible ? " (accesible)" : ""}{floor.active ? "" : " (inactivo)"}
+                            <ActivationToggle path={`${base}/floors/${floor.id}/activation`} active={floor.active} name={`piso ${floor.label} de ${building.code}`} onDone={structure.reload} />
+                          </li>
+                        ))}
                       </ul>
                     </li>
                   ))}
@@ -100,7 +106,7 @@ export default function CampusStructurePage() {
             <CreateForm title="Crear piso" path={(v: Values) => `${base}/buildings/${v.building}/floors`} onDone={structure.reload}
               hint="El piso se crea dentro del edificio elegido."
               fields={[
-                { name: "building", label: "Edificio", kind: "select", required: true, options: view.buildings.map(option) },
+                { name: "building", label: "Edificio", kind: "select", required: true, options: view.buildings.filter((item) => item.active).map(option) },
                 { name: "level", label: "Nivel (−10 a 200)" }, { name: "label", label: "Etiqueta", maxLength: 100 },
                 { name: "accessible", label: "Accesible", kind: "checkbox" },
               ]}
@@ -111,7 +117,11 @@ export default function CampusStructurePage() {
             <CardContent>
               {view.units.length === 0 ? <p className="text-sm text-muted-foreground">Sin unidades.</p> : (
                 <ul className="list-disc space-y-1 pl-5 text-sm">
-                  {view.units.map((unit) => <li key={unit.id}>{unit.code} — {unit.name}{unit.parentId ? ` (dentro de ${view.units.find((parent) => parent.id === unit.parentId)?.code ?? "?"})` : ""}</li>)}
+                  {view.units.map((unit) => (
+                    <li key={unit.id} className={unit.active ? "" : "opacity-60"}>{unit.code} — {unit.name}{unit.parentId ? ` (dentro de ${view.units.find((parent) => parent.id === unit.parentId)?.code ?? "?"})` : ""}{unit.active ? "" : " (inactiva)"}
+                      <ActivationToggle path={`${base}/units/${unit.id}/activation`} active={unit.active} name={`unidad ${unit.code}`} onDone={structure.reload} />
+                    </li>
+                  ))}
                 </ul>
               )}
             </CardContent>
@@ -120,7 +130,7 @@ export default function CampusStructurePage() {
             hint="La unidad superior debe pertenecer al mismo campus; la jerarquía no admite ciclos."
             fields={[
               { name: "code", label: "Código", maxLength: 40 }, { name: "name", label: "Nombre", maxLength: 200 },
-              { name: "parentId", label: "Unidad superior", kind: "select", options: view.units.map(option) },
+              { name: "parentId", label: "Unidad superior", kind: "select", options: view.units.filter((item) => item.active).map(option) },
             ]}
             build={(v: Values) => ({ code: v.code, name: v.name, parentId: v.parentId === "" ? null : v.parentId })} />
           <Card>
@@ -129,7 +139,8 @@ export default function CampusStructurePage() {
               {view.shifts.length === 0 ? <p className="text-sm text-muted-foreground">Sin turnos.</p> : (
                 <ul className="space-y-2 text-sm">
                   {view.shifts.map((shift) => (
-                    <li key={shift.id}><strong>{shift.code}</strong> — {shift.name}
+                    <li key={shift.id} className={shift.active ? "" : "opacity-60"}><strong>{shift.code}</strong> — {shift.name}{shift.active ? "" : " (inactivo)"}
+                      <ActivationToggle path={`${base}/shifts/${shift.id}/activation`} active={shift.active} name={`turno ${shift.code}`} onDone={structure.reload} />
                       <ul className="ml-4 list-disc">
                         {shift.blocks.map((block) => <li key={block.id}>{WEEKDAYS[block.weekday - 1]} {block.start.slice(0, 5)}–{block.end.slice(0, 5)}</li>)}
                       </ul>
@@ -146,7 +157,7 @@ export default function CampusStructurePage() {
             <CreateForm title="Crear bloque semanal" path={(v: Values) => `${base}/shifts/${v.shift}/blocks`} onDone={structure.reload}
               hint="Los bloques de un mismo turno y día no pueden traslaparse."
               fields={[
-                { name: "shift", label: "Turno", kind: "select", required: true, options: view.shifts.map(option) },
+                { name: "shift", label: "Turno", kind: "select", required: true, options: view.shifts.filter((item) => item.active).map(option) },
                 { name: "weekday", label: "Día", kind: "select", required: true, options: WEEKDAYS.map((label, index) => ({ value: String(index + 1), label })) },
                 { name: "start", label: "Inicio", kind: "time" }, { name: "end", label: "Fin", kind: "time" },
               ]}

@@ -56,7 +56,7 @@ test("creating a building and a floor sends idempotent requests scoped by path",
   const calls = await mockApi(page, (request, route) => {
     if (request.path === "me/structure-scope") return json(route, 200, scope);
     if (request.method === "GET") return json(route, 200, { structure: { ...emptyStructure, buildings } });
-    if (request.path.endsWith("/buildings")) { buildings = [{ id: id(3), code: "A", name: "Edificio A", floors: [] }]; return json(route, 201, { id: id(3) }); }
+    if (request.path.endsWith("/buildings")) { buildings = [{ id: id(3), code: "A", name: "Edificio A", active: true, floors: [] }]; return json(route, 201, { id: id(3) }); }
     return json(route, 201, { id: id(4) });
   });
   await page.goto("/configuracion/campus");
@@ -104,7 +104,7 @@ test("a retry after a conflict-free failure reuses the key; a duplicate is expla
 });
 
 test("invalid local values are not sent; exception blocks are parsed and sent", async ({ page }) => {
-  const shifts = [{ id: id(5), code: "AM", name: "Matutino", blocks: [] }];
+  const shifts = [{ id: id(5), code: "AM", name: "Matutino", active: true, blocks: [] }];
   const calls = await mockApi(page, (request, route) => {
     if (request.path === "me/structure-scope") return json(route, 200, scope);
     if (request.method === "GET") return json(route, 200, { structure: { ...emptyStructure, shifts } });
@@ -136,7 +136,7 @@ test("invalid local values are not sent; exception blocks are parsed and sent", 
 });
 
 test("the academic catalog lists levels and creates a grade without a program", async ({ page }) => {
-  const levels = [{ id: id(6), code: "PRIM", name: "Primaria", position: 1, programs: [], grades: [] }];
+  const levels = [{ id: id(6), code: "PRIM", name: "Primaria", position: 1, active: true, programs: [], grades: [] }];
   const calls = await mockApi(page, (request, route) => {
     if (request.path === "me/structure-scope") return json(route, 200, scope);
     if (request.method === "GET") return json(route, 200, { levels });
@@ -180,4 +180,48 @@ test("an administrator without campuses can create the first one and sees plan r
   await expect(page.getByRole("form", { name: "Crear edificio" })).toBeVisible();
   const posts = calls.filter((call) => call.method === "POST");
   expect(posts[1]).toMatchObject({ path: `institutions/${id(1)}/campuses`, body: { code: "MAIN", name: "Campus Principal" } });
+});
+
+test("deactivating and reactivating a building sends scoped idempotent requests and explains a conflict", async ({ page }) => {
+  let active = true;
+  let refuse = true;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") {
+      return json(route, 200, { structure: { ...emptyStructure, buildings: [{ id: id(3), code: "A", name: "Edificio A", active, floors: [{ id: id(4), level: 0, label: "Planta baja", accessible: true, active: true }] }] } });
+    }
+    if (refuse) { refuse = false; return json(route, 409, {}); }
+    active = (request.body as { active: boolean }).active;
+    return json(route, 201, { kind: "building", id: id(3), active });
+  });
+  await page.goto("/configuracion/campus");
+  await page.getByRole("button", { name: "Desactivar edificio A" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "elementos activos debajo" })).toBeVisible();
+  // The retry reuses the key; the server accepts it this time.
+  await page.getByRole("button", { name: "Desactivar edificio A" }).click();
+  await expect(page.getByRole("button", { name: "Reactivar edificio A" })).toBeVisible();
+  await expect(page.getByText("(inactivo)")).toBeVisible();
+  // An inactive building is no longer offered when creating a floor.
+  await expect(page.getByRole("form", { name: "Crear piso" }).getByLabel("Edificio").locator("option")).toHaveCount(1);
+  await page.getByRole("button", { name: "Reactivar edificio A" }).click();
+  await expect(page.getByRole("button", { name: "Desactivar edificio A" })).toBeVisible();
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts).toHaveLength(3);
+  expect(posts[0]).toMatchObject({ path: `institutions/${id(1)}/campuses/${id(2)}/buildings/${id(3)}/activation`, body: { active: false } });
+  expect(posts[1].key).toBe(posts[0].key);
+  expect(posts[2].body).toEqual({ active: true });
+  expect(posts[2].key).not.toBe(posts[0].key);
+});
+
+test("catalog elements use the tenant-wide activation route", async ({ page }) => {
+  const levels = [{ id: id(6), code: "PRIM", name: "Primaria", position: 1, active: true, programs: [], grades: [{ id: id(7), code: "1", name: "Primero", position: 1, programId: null, active: true }] }];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.method === "GET") return json(route, 200, { levels });
+    return json(route, 201, { kind: "grade", id: id(7), active: false });
+  });
+  await page.goto("/configuracion/catalogo");
+  await page.getByRole("button", { name: "Desactivar grado 1" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  expect(calls.find((call) => call.method === "POST")).toMatchObject({ path: `institutions/${id(1)}/academic/grades/${id(7)}/activation`, body: { active: false } });
 });

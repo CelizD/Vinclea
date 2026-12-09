@@ -78,3 +78,22 @@ export function parseCalendarException(value: unknown) {
   if (kind === "REPLACE" && (blocks.length === 0 || shiftId === null)) fail("blocks");
   return { date: isoDate(input.date, "date"), kind, reason: boundedText(input.reason, "reason", 300).trim(), shiftId, blocks };
 }
+
+const campusKinds = { buildings: "building", floors: "floor", units: "unit", shifts: "shift" } as const;
+const academicKinds = { levels: "level", programs: "program", grades: "grade" } as const;
+
+export function parseCampusKind(value: unknown) {
+  if (typeof value === "string" && Object.hasOwn(campusKinds, value)) return campusKinds[value as keyof typeof campusKinds];
+  return fail("Invalid element kind");
+}
+
+export function parseAcademicKind(value: unknown) {
+  if (typeof value === "string" && Object.hasOwn(academicKinds, value)) return academicKinds[value as keyof typeof academicKinds];
+  return fail("Invalid element kind");
+}
+
+export function parseActivation(body: unknown): { active: boolean } {
+  const input = record(body, ["active"]);
+  if (typeof input.active !== "boolean") return fail("Invalid activation");
+  return { active: input.active };
+}

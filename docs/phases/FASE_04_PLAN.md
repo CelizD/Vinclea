@@ -74,6 +74,17 @@ Los permisos `structure:manage` y `academic-catalog:manage` se aprueban y se asi
 
 Opción A aprobada: `create_institution_campus` crea el campus, concede el campus al creador y aplica el límite `campuses` del plan. Permiso institucional nuevo `campus:manage` (candidato; asignado a `institution-admin` por el mismo trigger y relleno). Solo una suscripción `trial`/`active` cuyo plan incluya `campuses` permite crear (política candidata de F03); sin ella responde 402 `not_entitled`, y al alcanzar el límite 409. **Gracia (decisión del propietario, 2026-12-09, migración `20261209080000_first_campus_grace`):** una institución sin campus puede crear el primero aunque no tenga derecho comercial (por ejemplo con la suscripción en `pending_activation`), para poder empezar a configurar; desde el segundo campus se exigen el derecho y su límite. Un plan con límite 0 rechaza incluso el primero. Candidato: la gracia cubre cualquier motivo por el que el derecho no esté otorgado y solo opera mientras hay cero campus. Pendiente: edición y desactivación de campus; prueba e2e contra la API real.
 
+## Deuda de F04: rebanada 8, desactivar y reactivar (2026-12-09)
+
+El propietario decidió cubrir la deuda de F04 antes de pasar a F05. Orden acordado: (8) desactivar/reactivar, (9) editar, (10) auditoría de estructura, (11) pantallas restantes.
+
+Rebanada 8: `set_structure_active` (migración `20261209090000_structure_activation`) y dos rutas `POST …/{campuses/{campusId}|academic}/{kind}/{id}/activation` con cuerpo `{ "active": boolean }`.
+- Tipos: edificio, piso, unidad, turno (permiso `structure:manage` + concesión del campus) y nivel, programa, grado (`academic-catalog:manage`, sin campus). Se añade `active` a edificios, pisos, niveles y grados; programas, unidades y turnos ya la tenían.
+- Reglas (candidatas hasta aprobación): un padre con hijos activos no se desactiva (`conflict`, sin cascada); un hijo no se reactiva con el padre inactivo (`conflict`); no se crea nada bajo un padre inactivo (`not_found`); los códigos de elementos inactivos siguen reservados; repetir el mismo estado es idempotente; nada se borra.
+- Desviación respecto a lo propuesto: **campus no se incluye**. Si un campus inactivo cuenta para el límite `campuses` del plan es una decisión comercial pendiente del propietario.
+- Las lecturas devuelven `active`; las pantallas muestran lo inactivo atenuado con botón de reactivar y solo ofrecen elementos activos como padres al crear.
+- Pruebas: `structure-activation.sql` (dependencias, creación bajo padre inactivo, idempotencia, denegaciones, rol de ejecución sin acceso directo), HTTP real en `browser-session.test.mjs`, 1 prueba unitaria y 2 e2e (API simulada).
+
 ## Riesgos y pendientes
 
 - Sin operaciones de escritura ni API aún: el esquema no es utilizable desde la aplicación.
