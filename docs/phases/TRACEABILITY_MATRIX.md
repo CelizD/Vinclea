@@ -100,7 +100,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | BR-13, BR-22 publicación nunca parcial | la base recuenta asignaciones = Σ sesiones/semana, exige snapshot sin pendientes y sin instantánea más nueva | Implementado (candidato) |
 | BR-14 inmutabilidad | disparadores en versiones publicadas/reemplazadas; un cambio bifurca | Implementado (candidato) |
 
-## Avance F09 (en curso; ver FASE_09_PLAN.md)
+## Avance F09 (fase cerrada con alcance diferido; ver FASE_09_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
