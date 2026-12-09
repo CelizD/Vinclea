@@ -24,8 +24,8 @@ Cada subrequisito RF-xx.yy debe recibir caso individual y evidencia en su fase. 
 | BR-24 | RF-08.03 | 09 | lote inválido no modifica datos; revisión obsoleta rechazada |
 | BR-01 | RF-01.05 | 04 | jerarquía sin ciclos y alcance autorizado |
 
-## Avance F03 (evidencia parcial; la fase no está cerrada)
-Estado a 2026-12-08. «Implementado» significa código y pruebas automáticas en el repositorio, no aprobación del propietario. La evidencia ejecutada es el CI del PR #32 (commit 25e3188, ejecuciones 48111524394 y 48111537990, en verde). Los bloques de planes, auditoría (denegaciones y consulta), suscripciones, derechos, BR-19 y panel se fusionaron en `main` con el PR #32. La reemisión y revocación de invitaciones (rama `codex/f03-invitation-lifecycle`) se integró sobre ese `main` en un PR posterior, junto con su auditoría; hasta que ese PR se fusione, no está en `main`.
+## Avance F03 (fase cerrada con alcance diferido; ver FASE_03_ACCEPTANCE.md)
+Estado a 2026-12-09. «Implementado» significa código y pruebas automáticas en el repositorio, no aprobación del propietario. La evidencia ejecutada es el CI de `main` en verde (commit 0a10d87, ejecución 48192599242). Los bloques de planes, auditoría (denegaciones y consulta), suscripciones, derechos, BR-19 y panel entraron en `main` con el PR #32, y la reemisión y revocación de invitaciones, junto con su auditoría, con el PR #33.
 
 | Requisito | Estado | Evidencia | Pendiente |
 |---|---|---|---|
@@ -38,4 +38,4 @@ Estado a 2026-12-08. «Implementado» significa código y pruebas automáticas e
 | BR-18 | Implementado como función de servidor con política candidata | `tests/integration/platform-catalogs.sql` | Aprobación de la política; conectar los límites a recursos concretos |
 | BR-19 | Parcial: acceso por defecto nulo, verificado para todos los roles de plataforma | `tests/integration/platform-catalogs.sql` | Acceso excepcional, temporal y auditado (falta aprobar quién lo autoriza, duración y alcance) |
 
-Prueba de aceptación de F03 «el administrador institucional recibe denegación en el panel»: cubierta en la interfaz con una API simulada que responde 403 (`tests/e2e/platform.spec.ts`, cuatro secciones) y en la API real por la separación de permisos de plataforma y membresías; falta una prueba e2e de punta a punta contra la API real con una cuenta institucional. Ningún caso de esta tabla equivale a cierre de fase.
+Prueba de aceptación de F03 «el administrador institucional recibe denegación en el panel»: cubierta en la interfaz con una API simulada que responde 403 (`tests/e2e/platform.spec.ts`, cuatro secciones) y en la API real por la separación de permisos de plataforma y membresías; falta una prueba e2e de punta a punta contra la API real con una cuenta institucional. El cierre de F03 lo registra `FASE_03_ACCEPTANCE.md`; no implica aprobar las políticas candidatas ni resolver los pendientes de esta tabla.
