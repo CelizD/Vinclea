@@ -40,7 +40,7 @@ Estado a 2026-12-09. «Implementado» significa código y pruebas automáticas e
 
 Prueba de aceptación de F03 «el administrador institucional recibe denegación en el panel»: cubierta en la interfaz con una API simulada que responde 403 (`tests/e2e/platform.spec.ts`, cuatro secciones) y en la API real por la separación de permisos de plataforma y membresías; falta una prueba e2e de punta a punta contra la API real con una cuenta institucional. El cierre de F03 lo registra `FASE_03_ACCEPTANCE.md`; no implica aprobar las políticas candidatas ni resolver los pendientes de esta tabla.
 
-## Avance F04 (fase abierta; ver FASE_04_ACCEPTANCE.md)
+## Avance F04 (fase cerrada con alcance diferido; ver FASE_04_ACCEPTANCE.md)
 Estado a 2026-12-09, rama `ccr-e0dca64b-f4h5rj`, sin integrar en `main`. «Implementado» significa código y pruebas locales, no aprobación del propietario.
 
 | Requisito | Estado | Evidencia | Pendiente |
@@ -55,7 +55,7 @@ Estado a 2026-12-09, rama `ccr-e0dca64b-f4h5rj`, sin integrar en `main`. «Imple
 El cierre de F04 requiere autorización expresa del propietario; este avance no aprueba las decisiones candidatas ni resuelve los pendientes de la tabla.
 
 
-## Avance F05 (borrador, sin cerrar)
+## Avance F05 (fase cerrada con alcance diferido; ver FASE_05_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
@@ -66,7 +66,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-03.03, BR-04/05/06 (bloques consecutivos, requisitos de sesión, informe de preparación) | migración `20261209160000_session_requirements`, `session-requirements.sql`, HTTP, e2e simulado y real | Rebanada 5 hecha; decisiones candidatas sin aprobar |
 | RF-03.05 (asignación automática) | `suggest_teaching_assignments`, `GET ./requirements/:periodId/suggestions`, `tests/integration/assignment-suggestions.sql` | Solo sugerencia de lectura (candidata pendiente de aprobación); usa disponibilidad, no competencias ni choques de horario |
 
-## Avance F06 (borrador, sin cerrar)
+## Avance F06 (fase cerrada con alcance diferido; ver FASE_06_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
@@ -76,7 +76,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-04.04 asignación manual y bloqueo de laboratorios | `set_space_assignment`, bloqueo, `read_space_plan` con asignaciones inválidas y faltantes | Implementado (candidato); la conservación por el motor corresponde a F07 |
 | BR-07, BR-08, BR-09 | `space_fit_issues` valida capacidad, tipo, equipo y accesibilidad; una asignación bloqueada no se reemplaza ni desactiva | Implementado (candidato) |
 
-## Avance F07 (borrador, sin cerrar)
+## Avance F07 (fase cerrada con alcance diferido; ver FASE_07_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|

@@ -1,5 +1,5 @@
-# FASE 04 — Evidencias de aceptación (borrador)
-Estado: **fase abierta**. Este documento reúne la evidencia disponible; el cierre requiere autorización expresa del propietario. Issue #5. RF-01.02 a RF-01.05, BR-01, BR-23. Plan por rebanadas: `FASE_04_PLAN.md`.
+# FASE 04 — Evidencias de aceptación
+Estado: **cerrada por instrucción expresa del propietario (2026-12-09)**, con alcance diferido y decisiones candidatas sin aprobar. Issue #5. RF-01.02 a RF-01.05, BR-01, BR-23. Plan por rebanadas: `FASE_04_PLAN.md`.
 «Implementado» significa código y pruebas automáticas en el repositorio (rama `ccr-e0dca64b-f4h5rj`), no aprobación del propietario. Evidencia ejecutada localmente; el CI remoto de la rama no se ha ejecutado a la fecha de este borrador.
 
 ## Pruebas de aceptación de la fase
@@ -44,4 +44,10 @@ Estado: **fase abierta**. Este documento reúne la evidencia disponible; el cier
 8. Códigos únicos por alcance: nivel y programa por institución; grado por nivel; edificio, unidad y turno por campus.
 
 ## Límites y condiciones
-No es apto para producción. La protección de `main` sigue sin configurarse (excepción administrativa de F01). Este borrador no cierra la fase ni aprueba las decisiones candidatas ni la deuda anterior.
+No es apto para producción. La protección de `main` sigue sin configurarse (excepción administrativa de F01). El cierre no aprueba las decisiones candidatas ni la deuda anterior.
+
+## Cierre autorizado
+El propietario instruyó el cierre formal de la fase 4 el 2026-12-09, con el CI de `main` en verde (ver «Evidencia de CI» al final). La fase queda cerrada con el alcance diferido y las decisiones candidatas indicadas arriba. El cierre **no** aprueba las decisiones candidatas ni resuelve la deuda diferida: cada punto debe aprobarse o planificarse por separado. No es apto para producción y la protección de `main` sigue pendiente.
+
+## Evidencia de CI
+CI de `main` en verde en `eb3ba62` (ejecución 48304104199), tras los PR #41, #42, #43 y #44.
