@@ -135,3 +135,31 @@ export function parsePeriodStatus(body: unknown): { status: "DRAFT" | "ACTIVE" |
 export function parsePlanningActivationKind(kind: "period" | "subject" | "teacher"): "subject" | "teacher" {
   return kind === "period" ? fail("Invalid planning kind") : kind;
 }
+
+function boundedInteger(value: unknown, field: string, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return fail(field);
+  return value;
+}
+
+/** F05 groups: the period and grade are chosen by id; the server verifies they belong to the institution. */
+export function parseGroup(body: unknown) {
+  const input = record(body, ["periodId", "gradeId", "code", "size"]);
+  return {
+    periodId: parseInstitutionId(input.periodId), gradeId: parseInstitutionId(input.gradeId),
+    code: code(input.code), size: boundedInteger(input.size, "size", 1, 1000),
+  };
+}
+
+export function parseGroupEdit(body: unknown) {
+  const input = record(body, ["code", "size"]);
+  return { code: code(input.code), size: boundedInteger(input.size, "size", 1, 1000) };
+}
+
+export function parseCurriculum(body: unknown) {
+  const input = record(body, ["gradeId", "subjectId", "sessionsPerWeek", "sessionMinutes"]);
+  return {
+    gradeId: parseInstitutionId(input.gradeId), subjectId: parseInstitutionId(input.subjectId),
+    sessionsPerWeek: boundedInteger(input.sessionsPerWeek, "sessionsPerWeek", 1, 20),
+    sessionMinutes: boundedInteger(input.sessionMinutes, "sessionMinutes", 15, 240),
+  };
+}

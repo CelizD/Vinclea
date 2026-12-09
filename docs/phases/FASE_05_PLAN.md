@@ -9,7 +9,7 @@ Las tablas base (`academic_periods`, `academic_subjects`, `academic_teachers`, `
 | # | Rebanada | Estado |
 |---|----------|--------|
 | 1 | Periodos, materias y docentes: crear, editar, baja/alta, transición de estado del periodo; API, pantalla `/configuracion/planificacion`, pruebas | **Hecha** (migración `20261209120000_academic_planning_catalogs`) |
-| 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración) | Pendiente |
+| 2 | Grupos (campus + periodo + grado), currículo (materia–grado con sesiones y duración); pantallas `/configuracion/grupos` y `/configuracion/curriculo` | **Hecha** (migración `20261209130000_academic_groups_curriculum`) |
 | 3 | Asignación docente y sesiones conjuntas explícitas (RF-03.01, RF-03.04, BR-21) | Pendiente |
 | 4 | Disponibilidad docente recurrente y excepciones (RF-03.02) | Pendiente |
 | 5 | Bloques consecutivos y reglas de carga (RF-03.03, RF-03.05) | Pendiente |
@@ -23,3 +23,12 @@ Decisiones **candidatas** (sin aprobar): permiso institucional `academic-plannin
 - Pantalla con alta, edición, baja/alta y avance de estado; el periodo archivado no ofrece acciones.
 - Pruebas: `academic-planning.sql` (positivas y negativas, replays, aislamiento entre instituciones, rol de ejecución sin acceso directo), HTTP real, unitarias de parsers y e2e de la pantalla (API simulada).
 - Pendiente/riesgo: aún no hay vínculos con grupos ni currículo, por lo que archivar un periodo no bloquea nada más (se resolverá en la rebanada 2); no hay paginación de lecturas.
+
+## Rebanada 2
+
+Decisiones **candidatas** (sin aprobar): los grupos se administran con `academic-planning:manage` y exigen la concesión del campus (un grupo pertenece a un campus); el currículo es institucional (sin campus); un grupo solo se crea en un periodo borrador o activo, con grado activo, tamaño 1–1000, y no se edita (ni se desactiva) cuando su periodo está archivado (BR-02); una entrada de currículo por grado y materia (volver a definirla la actualiza y la reactiva), 1–20 sesiones por semana de 15–240 minutos; todo se desactiva, nunca se borra (BR-03).
+
+- Migración: columna `grade_id` en `academic_groups` con FK compuesta, tabla `curriculum_entries` (RLS forzada, FKs compuestas, sin acceso para el rol de ejecución), funciones `create/update_academic_group`, `set_academic_group_active`, `read_academic_groups`, `set_curriculum_entry`, `set_curriculum_active`, `read_curriculum`; la lectura de planificación incluye ahora los grados para los selectores.
+- Las rutas nuevas van bajo `…/academic/planning/campuses/{campus}/groups` y `…/academic/planning/curriculum` (contrato OpenAPI actualizado).
+- Pruebas: `academic-groups-curriculum.sql`, HTTP real, unitarias de parsers, e2e de ambas pantallas (API simulada).
+- Pendiente/riesgo: los grupos aún no se vinculan a docentes ni a materias (rebanada 3); no se valida que el currículo cubra un grado antes de generar horarios; sin paginación.

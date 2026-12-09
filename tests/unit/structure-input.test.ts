@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseAcademicKind, parseActivation, parseBlock, parseCalendarException, parseCampusKind, parseElementEdit, parseCodeName, parseFloor, parseGrade, parseLevel, parseUnit,
-  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind,
+  parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum,
 } from "../../apps/api/src/structure/input";
 import { PlatformInputError } from "../../apps/api/src/platform/input";
 
@@ -103,5 +103,21 @@ describe("F04 structure input", () => {
     for (const bad of [{ status: "active" }, { status: "" }, {}, { status: "ACTIVE", x: 1 }, null]) expect(() => parsePeriodStatus(bad)).toThrow(PlatformInputError);
     expect(parsePlanningActivationKind("subject")).toBe("subject");
     expect(() => parsePlanningActivationKind("period")).toThrow(PlatformInputError);
+  });
+
+  it("parses F05 groups and curriculum with strict bounds", () => {
+    const group = { periodId: id, gradeId: id, code: " 1A ", size: 30 };
+    expect(parseGroup(group)).toEqual({ ...group, code: "1A" });
+    for (const bad of [{ ...group, size: 0 }, { ...group, size: 1001 }, { ...group, size: 1.5 }, { ...group, size: "30" }, { ...group, periodId: "x" },
+      { ...group, gradeId: null }, { ...group, code: " " }, { ...group, extra: 1 }, { code: "A", size: 3 }, null, []])
+      expect(() => parseGroup(bad)).toThrow(PlatformInputError);
+    expect(parseGroupEdit({ code: "B", size: 1 })).toEqual({ code: "B", size: 1 });
+    for (const bad of [{ code: "B" }, { code: "B", size: 0 }, { code: "B", size: 5, periodId: id }, { size: 5 }]) expect(() => parseGroupEdit(bad)).toThrow(PlatformInputError);
+    const entry = { gradeId: id, subjectId: id, sessionsPerWeek: 4, sessionMinutes: 50 };
+    expect(parseCurriculum(entry)).toEqual(entry);
+    expect(parseCurriculum({ ...entry, sessionsPerWeek: 20, sessionMinutes: 15 })).toBeTruthy();
+    for (const bad of [{ ...entry, sessionsPerWeek: 0 }, { ...entry, sessionsPerWeek: 21 }, { ...entry, sessionMinutes: 14 }, { ...entry, sessionMinutes: 241 },
+      { ...entry, sessionMinutes: 45.5 }, { ...entry, subjectId: "x" }, { gradeId: id }, { ...entry, extra: true }])
+      expect(() => parseCurriculum(bad)).toThrow(PlatformInputError);
   });
 });

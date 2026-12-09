@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Post, Query, Req, Res, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -15,7 +15,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum } from "../structure/input";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -124,6 +124,18 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         readStructureAudit(authClient, sessionDigest(secret), t, cursor, size),
       edit: (secret: string, t: string, campus: string | null, kind: Parameters<typeof updateStructureElement>[4], element: string, input: ReturnType<typeof parseElementEdit>, key: string) =>
         updateStructureElement(authClient, sessionDigest(secret), t, campus, kind, element, input, key),
+      groups: (secret: string, t: string, campus: string) => readAcademicGroups(authClient, sessionDigest(secret), t, campus),
+      groupCreate: (secret: string, t: string, campus: string, input: ReturnType<typeof parseGroup>, key: string) =>
+        createAcademicGroup(authClient, sessionDigest(secret), t, campus, input, key),
+      groupUpdate: (secret: string, t: string, campus: string, group: string, input: ReturnType<typeof parseGroupEdit>, key: string) =>
+        updateAcademicGroup(authClient, sessionDigest(secret), t, campus, group, input, key),
+      groupActive: (secret: string, t: string, campus: string, group: string, active: boolean, key: string) =>
+        setAcademicGroupActive(authClient, sessionDigest(secret), t, campus, group, active, key),
+      curriculum: (secret: string, t: string) => readCurriculum(authClient, sessionDigest(secret), t),
+      curriculumSet: (secret: string, t: string, input: ReturnType<typeof parseCurriculum>, key: string) =>
+        setCurriculumEntry(authClient, sessionDigest(secret), t, input, key),
+      curriculumActive: (secret: string, t: string, entry: string, active: boolean, key: string) =>
+        setCurriculumActive(authClient, sessionDigest(secret), t, entry, active, key),
       planning: (secret: string, t: string) => readAcademicPlanning(authClient, sessionDigest(secret), t),
       planningCreate: (secret: string, t: string, kind: PlanningKind, input: ReturnType<typeof parsePlanningItem>, key: string) =>
         createPlanningItem(authClient, sessionDigest(secret), t, kind, input, key),
@@ -663,6 +675,54 @@ export class InstitutionStructureController {
     try { parsedKind = parseAcademicKind(kind); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
     return this.mutate("element", { cookie, origin, site, key }, { tenantId, elementId }, body, parseActivation,
       (secret, id, input, k) => this.auth.structure.setActive(secret, id.tenantId, null, parsedKind, id.elementId, input.active, k));
+  }
+
+  // Registered before the generic `planning/:kind` routes so "curriculum" and "campuses" are never read as a kind.
+  @Get("institutions/:tenantId/academic/planning/campuses/:campusId/groups")
+  @Header("Cache-Control", "private, no-store")
+  academicGroups(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown) {
+    return this.read(cookie, { tenantId, campusId }, "groups", (secret, id) => this.auth.structure.groups(secret, id.tenantId, id.campusId));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/campuses/:campusId/groups")
+  @Header("Cache-Control", "private, no-store")
+  createGroup(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Body() body: unknown) {
+    return this.mutate("group", { cookie, origin, site, key }, { tenantId, campusId }, body, parseGroup,
+      (secret, id, input, k) => this.auth.structure.groupCreate(secret, id.tenantId, id.campusId, input, k));
+  }
+
+  @Patch("institutions/:tenantId/academic/planning/campuses/:campusId/groups/:groupId")
+  @Header("Cache-Control", "private, no-store")
+  editGroup(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("groupId") groupId: unknown, @Body() body: unknown) {
+    return this.mutate("group", { cookie, origin, site, key }, { tenantId, campusId, groupId }, body, parseGroupEdit,
+      (secret, id, input, k) => this.auth.structure.groupUpdate(secret, id.tenantId, id.campusId, id.groupId, input, k));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/campuses/:campusId/groups/:groupId/activation")
+  @Header("Cache-Control", "private, no-store")
+  groupActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("groupId") groupId: unknown, @Body() body: unknown) {
+    return this.mutate("group", { cookie, origin, site, key }, { tenantId, campusId, groupId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.groupActive(secret, id.tenantId, id.campusId, id.groupId, input.active, k));
+  }
+
+  @Get("institutions/:tenantId/academic/planning/curriculum")
+  @Header("Cache-Control", "private, no-store")
+  curriculum(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
+    return this.read(cookie, { tenantId }, "curriculum", (secret, id) => this.auth.structure.curriculum(secret, id.tenantId));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/curriculum")
+  @Header("Cache-Control", "private, no-store")
+  setCurriculum(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Body() body: unknown) {
+    return this.mutate("entry", { cookie, origin, site, key }, { tenantId }, body, parseCurriculum,
+      (secret, id, input, k) => this.auth.structure.curriculumSet(secret, id.tenantId, input, k));
+  }
+
+  @Post("institutions/:tenantId/academic/planning/curriculum/:entryId/activation")
+  @Header("Cache-Control", "private, no-store")
+  curriculumActivation(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("entryId") entryId: unknown, @Body() body: unknown) {
+    return this.mutate("entry", { cookie, origin, site, key }, { tenantId, entryId }, body, parseActivation,
+      (secret, id, input, k) => this.auth.structure.curriculumActive(secret, id.tenantId, id.entryId, input.active, k));
   }
 
   @Post("institutions/:tenantId/academic/planning/:kind")

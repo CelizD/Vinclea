@@ -491,6 +491,67 @@ paths:
         "201": { description: "{ kind, id, status }" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/groups:
+    get:
+      operationId: readAcademicGroups
+      summary: Groups of one campus (needs academic-planning:manage and the campus grant).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200": { description: "{ groups: [{ id, periodId, gradeId, code, size, active }] }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createAcademicGroup
+      summary: Create a group { periodId, gradeId, code, size 1..1000 }. The period must not be ARCHIVED (409) and the grade must be active (404).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: Created group. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/groups/{groupId}:
+    patch:
+      operationId: updateAcademicGroup
+      summary: Edit { code, size }. Groups of an ARCHIVED period are not edited (409, BR-02).
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "200": { description: Updated group. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/campuses/{campusId}/groups/{groupId}/activation:
+    post:
+      operationId: setAcademicGroupActive
+      summary: Deactivate or reactivate a group (never deleted, BR-03); 409 when its period is ARCHIVED.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: campusId, in: path, required: true, schema: { type: string, format: uuid } }, { name: groupId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: "{ id, active }" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /institutions/{tenantId}/academic/planning/curriculum:
+    get:
+      operationId: readCurriculum
+      summary: Curriculum entries of the institution.
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "{ curriculum: [{ id, gradeId, subjectId, sessionsPerWeek, sessionMinutes, active }] }" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: setCurriculumEntry
+      summary: Set a subject for a grade { gradeId, subjectId, sessionsPerWeek 1..20, sessionMinutes 15..240 }; an existing entry is updated and reactivated.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      responses:
+        "201": { description: The entry. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /institutions/{tenantId}/academic/planning/curriculum/{entryId}/activation:
+    post:
+      operationId: setCurriculumActive
+      summary: Deactivate or reactivate a curriculum entry.
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { name: entryId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Activation" } } } }
+      responses:
+        "201": { description: "{ id, active }" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

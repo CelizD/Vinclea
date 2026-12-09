@@ -373,3 +373,79 @@ test("academic planning is hidden without the permission and a conflict is expla
   await page.getByRole("button", { name: "Archivar periodo P" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "choca con lo existente" })).toBeVisible();
 });
+
+test("groups belong to a campus and an open period; archived periods freeze them", async ({ page }) => {
+  const planning = {
+    periods: [{ id: id(80), code: "2027-A", name: "Semestre A", status: "ACTIVE" }, { id: id(81), code: "2026-A", name: "Viejo", status: "ARCHIVED" }],
+    grades: [{ id: id(82), code: "G1", name: "Grado 1", active: true }, { id: id(83), code: "G2", name: "Grado 2", active: false }],
+    subjects: [], teachers: [],
+  };
+  const groups = [
+    { id: id(84), periodId: id(80), gradeId: id(82), code: "1A", size: 30, active: true },
+    { id: id(85), periodId: id(81), gradeId: id(82), code: "OLD", size: 20, active: true },
+  ];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { groups });
+    return json(route, 201, { id: id(86) });
+  });
+  await page.goto("/configuracion/grupos");
+  const base = `institutions/${id(1)}/academic/planning/campuses/${id(2)}/groups`;
+  await expect(page.getByRole("listitem").filter({ hasText: "1A" })).toContainText("30 alumnos");
+  await expect(page.getByRole("listitem").filter({ hasText: "OLD" })).toContainText("Periodo archivado: no se edita.");
+  await expect(page.getByRole("button", { name: "Editar grupo OLD" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar grupo 1A" })).toBeVisible();
+  const form = page.getByRole("form", { name: "Crear grupo" });
+  // Archived periods and inactive grades are not offered.
+  await expect(form.getByLabel("Periodo").locator("option")).toHaveText(["Selecciona…", "2027-A — Semestre A"]);
+  await expect(form.getByLabel("Grado").locator("option")).toHaveText(["Selecciona…", "G1 — Grado 1"]);
+  await form.getByLabel("Periodo").selectOption(id(80));
+  await form.getByLabel("Grado").selectOption(id(82));
+  await form.getByLabel("Código").fill("1B");
+  await form.getByLabel("Tamaño (1 a 1000)").fill("0");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await form.getByLabel("Tamaño (1 a 1000)").fill("25");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  const created = calls.find((call) => call.method === "POST");
+  expect(created?.path).toBe(base);
+  expect(created?.body).toEqual({ periodId: id(80), gradeId: id(82), code: "1B", size: 25 });
+  expect(created?.key).toBeTruthy();
+  await page.getByRole("button", { name: "Editar grupo 1A" }).click();
+  await page.getByRole("form", { name: "Editar grupo 1A" }).getByLabel("Tamaño").fill("28");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "PATCH").length).toBe(1);
+  expect(calls.find((call) => call.method === "PATCH")?.path).toBe(`${base}/${id(84)}`);
+  expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ code: "1A", size: 28 });
+});
+
+test("curriculum sets sessions per week and minutes per grade and subject", async ({ page }) => {
+  const planning = { periods: [], grades: [{ id: id(82), code: "G1", name: "Grado 1", active: true }], subjects: [{ id: id(90), code: "MAT", name: "Mate", active: true }, { id: id(91), code: "OLD", name: "Vieja", active: false }], teachers: [] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning });
+    if (request.method === "GET") return json(route, 200, { curriculum: [{ id: id(92), gradeId: id(82), subjectId: id(90), sessionsPerWeek: 4, sessionMinutes: 50, active: true }] });
+    return json(route, 201, {});
+  });
+  await page.goto("/configuracion/curriculo");
+  await expect(page.getByRole("listitem")).toContainText("4 sesiones por semana de 50 min");
+  const form = page.getByRole("form", { name: "Definir materia de un grado" });
+  await expect(form.getByLabel("Materia").locator("option")).toHaveText(["Selecciona…", "MAT — Mate"]);
+  await form.getByLabel("Grado").selectOption(id(82));
+  await form.getByLabel("Materia").selectOption(id(90));
+  await form.getByLabel("Sesiones por semana (1 a 20)").fill("21");
+  await form.getByLabel("Minutos por sesión (15 a 240)").fill("45");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect(page.getByText("Revisa los valores")).toBeVisible();
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  await form.getByLabel("Sesiones por semana (1 a 20)").fill("5");
+  await form.getByRole("button", { name: "Crear" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST").length).toBe(1);
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ gradeId: id(82), subjectId: id(90), sessionsPerWeek: 5, sessionMinutes: 45 });
+  await page.getByRole("button", { name: /Desactivar currículo/ }).click();
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/activation")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/activation"))?.path).toBe(`institutions/${id(1)}/academic/planning/curriculum/${id(92)}/activation`);
+});
