@@ -112,7 +112,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-09.02 asignación, ubicación y ocupación | `read_space_occupancy`; totales reconciliables con las asignaciones de la versión publicada | Parcial: los pendientes de F06 siguen en la pantalla de uso de espacios |
 | RF-09.03 exportar e imprimir | CSV, XLSX y PDF sin dependencias nuevas; fórmulas neutralizadas; impresión con navegación oculta | Implementado (candidato); PDF básico (Helvetica, sin logotipo) |
 
-## Avance F10 (fase abierta; ver FASE_10_PLAN.md)
+## Avance F10 (fase cerrada con alcance diferido; ver FASE_10_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
