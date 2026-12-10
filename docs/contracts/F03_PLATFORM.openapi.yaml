@@ -274,6 +274,74 @@ paths:
         "404": { $ref: "#/components/responses/Missing" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions/{id}/transitions:
+    post:
+      operationId: transitionSubscription
+      summary: "CANDIDATE (F11, RF-10.03). Explicit, audited lifecycle action on one subscription."
+      description: >
+        Needs an MFA session, a trusted origin and platform_subscription_managers. Body
+        { action, reason (1..300), graceEnd, planVersionId } where action is start_trial, accept
+        (operational acceptance, BR-17), activate (needs acceptance), mark_past_due, start_grace
+        (graceEnd required, 1..60 days ahead), suspend, reactivate, cancel or change_plan
+        (planVersionId required, immediate, no proration). An illegal move returns 409 and changes
+        nothing; a cancelled subscription accepts nothing. Idempotent by Idempotency-Key.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201": { description: "201 { subscription } with status, period, graceUntil and accepted." }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions/{id}/payments:
+    post:
+      operationId: recordSubscriptionPayment
+      summary: "CANDIDATE (F11, RF-10.04). Provider-neutral payment event; no signed provider webhook exists (no provider selected)."
+      description: >
+        Body { provider, eventId, kind paid|failed|refunded, amountMinor (integer minor units), currency
+        (ISO 4217, upper case), occurredAt (UTC instant), coversTo (date; required only for paid) }.
+        Idempotent by (provider, eventId): the same event again answers 201 with duplicate true and has
+        no second effect; the same pair with other data is 409. paid extends the period to coversTo (never
+        shortens it) and reactivates past_due, grace or suspended unless a later failure exists; failed
+        moves active to past_due unless a later payment exists; refunded is ledger only. Card data is
+        never accepted (unknown fields are 422).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201": { description: "201 { payment { id, kind, effect, status }, duplicate }" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions/lapse:
+    post:
+      operationId: applySubscriptionLapse
+      summary: "CANDIDATE (F11). Explicit lapse evaluation as of a date that is not in the future (no hidden scheduler)."
+      description: >
+        Body { asOf }. Active subscriptions whose period ended before asOf become past_due; grace
+        subscriptions whose graceUntil passed become suspended. 201 { result { asOf, pastDue, suspended } }.
+        Idempotent by Idempotency-Key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201": { description: "Evaluation result." }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
+  /platform/subscriptions/{id}/history:
+    get:
+      operationId: readSubscriptionHistory
+      summary: "CANDIDATE (F11, RF-11.04). Append-only events and payments of one subscription (newest 100 each); needs platform catalog read."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "{ events, payments }; never idempotency keys or session data." }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/Missing" }
   /platform/audit-events:
     get:
       operationId: listAuditEvents

@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { platformRequest, useIdempotency, usePagedList } from "@/lib/platform-api";
+import { LapseCard, SubscriptionManager, type ManagedSubscription } from "./manage";
 
-type Subscription = { id: string; institutionId: string; planVersionId: string; status: string; periodStart: string; periodEnd: string };
+type Subscription = ManagedSubscription;
 type Institution = { id: string; name: string };
 type Plan = { id: string; key: string; version: number };
 const selectClass = "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -66,6 +67,7 @@ const statusText: Record<string, string> = {
 };
 
 export default function SubscriptionsPage() {
+  const [managing, setManaging] = useState<string | null>(null);
   const subscriptions = usePagedList<Subscription>("subscriptions");
   const institutions = usePagedList<Institution>("tenants", 100);
   const plans = usePagedList<Plan>("plans", 100);
@@ -78,10 +80,15 @@ export default function SubscriptionsPage() {
       {subscriptions.failure === null && (
         <>
           <Assigner institutions={institutions.items} plans={plans.items} onDone={subscriptions.reload} />
+          <LapseCard onDone={subscriptions.reload} />
+          {managing && subscriptions.items.find((item) => item.id === managing) && (
+            <SubscriptionManager key={managing} subscription={subscriptions.items.find((item) => item.id === managing)!} plans={plans.items}
+              institutionName={institutionName.get(subscriptions.items.find((item) => item.id === managing)!.institutionId) ?? managing} onChanged={subscriptions.reload} />
+          )}
           <Card>
             <CardContent className="pt-4">
               <Table>
-                <TableHeader><TableRow><TableHead>Institución</TableHead><TableHead>Plan</TableHead><TableHead>Estado</TableHead><TableHead>Periodo</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Institución</TableHead><TableHead>Plan</TableHead><TableHead>Estado</TableHead><TableHead>Periodo</TableHead><TableHead><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader>
                 <TableBody>
                   {subscriptions.items.map((item) => (
                     <TableRow key={item.id}>
@@ -89,9 +96,10 @@ export default function SubscriptionsPage() {
                       <TableCell>{planName.get(item.planVersionId) ?? item.planVersionId}</TableCell>
                       <TableCell><Badge variant={item.status === "active" ? "default" : "secondary"}>{statusText[item.status] ?? item.status}</Badge></TableCell>
                       <TableCell>{item.periodStart} a {item.periodEnd}</TableCell>
+                      <TableCell><Button type="button" variant="outline" size="sm" aria-label={`Gestionar ${institutionName.get(item.institutionId) ?? item.institutionId}`} onClick={() => setManaging(item.id)}>Gestionar</Button></TableCell>
                     </TableRow>
                   ))}
-                  {!subscriptions.loading && subscriptions.items.length === 0 && <TableRow><TableCell colSpan={4} className="text-muted-foreground">Aún no hay suscripciones.</TableCell></TableRow>}
+                  {!subscriptions.loading && subscriptions.items.length === 0 && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Aún no hay suscripciones.</TableCell></TableRow>}
                 </TableBody>
               </Table>
               {subscriptions.loading && <p role="status" className="py-2 text-sm text-muted-foreground">Cargando…</p>}

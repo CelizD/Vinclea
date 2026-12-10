@@ -103,7 +103,7 @@ export async function createPlatformPlanVersion(client: PrismaClient, digest: st
   return rows[0]?.result;
 }
 
-export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "audit.read" | "invitation.manage";
+export type PlatformOperation = "catalog.read" | "institution.onboard" | "institution.edit" | "institution.status" | "plan.publish" | "subscription.create" | "subscription.read" | "subscription.transition" | "subscription.payment" | "subscription.lapse" | "subscription.history" | "audit.read" | "invitation.manage";
 
 /** Records a denied privileged attempt by an authenticated actor; a no-op for anything else. */
 export async function recordPlatformDenial(client: PrismaClient, digest: string, operation: PlatformOperation, target: string | null, reason: "permission" | "origin") {
@@ -591,4 +591,33 @@ export async function readPortalShares(client: PrismaClient, digest: string, ten
 export async function readPublicSchedule(client: PrismaClient, secretDigest: string) {
   const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; schedule?: Prisma.JsonValue } }>>`SELECT public.read_public_schedule(${secretDigest}) AS result`;
   return result[0]?.result;
+}
+
+// F11: subscription lifecycle, payment ledger and the institution's own view (platform manager sessions only, except readMySubscription).
+type BillingOutcome = "ok" | "forbidden" | "invalid" | "missing" | "conflict";
+export async function transitionSubscription(client: PrismaClient, digest: string, subscriptionId: string, input: { action: string; reason: string; graceEnd: string | null; planVersionId: string | null }, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: BillingOutcome; subscription?: Prisma.JsonValue } }>>`SELECT public.transition_subscription(${digest}, ${subscriptionId}::uuid, ${input.action}, ${input.reason}, ${input.graceEnd}::date, ${input.planVersionId}::uuid, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function recordSubscriptionPayment(client: PrismaClient, digest: string, subscriptionId: string, input: { provider: string; eventId: string; kind: string; amountMinor: number; currency: string; occurredAt: string; coversTo: string | null }) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: BillingOutcome; duplicate?: boolean; payment?: Prisma.JsonValue } }>>`SELECT public.record_subscription_payment(${digest}, ${subscriptionId}::uuid, ${input.provider}, ${input.eventId}, ${input.kind}, ${input.amountMinor}::bigint, ${input.currency}, ${input.occurredAt}::timestamptz, ${input.coversTo}::date) AS result`;
+  return rows[0]?.result;
+}
+
+export async function applySubscriptionLapse(client: PrismaClient, digest: string, asOf: string, requestKey: string) {
+  const rows = await client.$queryRaw<Array<{ result: { outcome: BillingOutcome; result?: Prisma.JsonValue } }>>`SELECT public.apply_subscription_lapse(${digest}, ${asOf}::date, ${requestKey}) AS result`;
+  return rows[0]?.result;
+}
+
+export async function readSubscriptionHistory(client: PrismaClient, digest: string, subscriptionId: string) {
+  const rows = await client.$queryRaw<Array<{ history: Prisma.JsonValue | null }>>`SELECT public.read_subscription_history(${digest}, ${subscriptionId}::uuid) AS history`;
+  return rows[0]?.history ?? null;
+}
+
+/** The institution's own subscription: forbidden without `subscription:view`. */
+export async function readMySubscription(client: PrismaClient, digest: string, tenantId: string) {
+  const rows = await client.$queryRaw<Array<{ mine: { subscription: Prisma.JsonValue } | null }>>`SELECT public.read_my_subscription(${digest}, ${tenantId}::uuid) AS mine`;
+  const mine = rows[0]?.mine;
+  return mine ? { outcome: "ok" as const, subscription: mine.subscription } : { outcome: "forbidden" as const };
 }

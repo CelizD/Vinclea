@@ -404,7 +404,7 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL; END;
 END $sub_rows$;
 -- A cancelled subscription no longer blocks a new one.
-UPDATE public.subscriptions SET status = 'cancelled' WHERE tenant_id = '00000000-0000-4000-8000-000000000041';
+UPDATE public.subscriptions SET status = 'cancelled', cancelled_at = now() WHERE tenant_id = '00000000-0000-4000-8000-000000000041';
 SET LOCAL ROLE vinclea_auth;
 DO $sub_after_cancel$
 BEGIN
@@ -597,7 +597,8 @@ RESET ROLE;
 DO $entitlement_statuses$
 DECLARE st text;
 BEGIN
-  FOREACH st IN ARRAY ARRAY['pending_activation','past_due','grace','suspended'] LOOP
+  -- F11 candidate policy: past_due and grace keep granting rights until suspension (see subscription-billing.sql).
+  FOREACH st IN ARRAY ARRAY['pending_activation','suspended'] LOOP
     UPDATE public.subscriptions SET status = st WHERE tenant_id = '00000000-0000-4000-8000-000000000042' AND status <> 'cancelled';
     PERFORM set_config('vinclea.tenant_id','00000000-0000-4000-8000-000000000042',true);
     SET LOCAL ROLE vinclea_runtime;
@@ -605,7 +606,7 @@ BEGIN
       RESET ROLE; RAISE EXCEPTION 'Status % granted rights', st; END IF;
     RESET ROLE;
   END LOOP;
-  UPDATE public.subscriptions SET status = 'cancelled' WHERE tenant_id = '00000000-0000-4000-8000-000000000042';
+  UPDATE public.subscriptions SET status = 'cancelled', cancelled_at = now() WHERE tenant_id = '00000000-0000-4000-8000-000000000042';
   SET LOCAL ROLE vinclea_runtime;
   IF public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses')->>'reason' <> 'no_subscription' THEN
     RESET ROLE; RAISE EXCEPTION 'Cancelled subscription still granted: %', public.resolve_tenant_entitlement('00000000-0000-4000-8000-000000000042','campuses'); END IF;

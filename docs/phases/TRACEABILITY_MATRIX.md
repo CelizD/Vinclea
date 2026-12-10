@@ -121,3 +121,17 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-11.03 aislamiento | RLS FORCE, FK compuestas, enlace nunca cruza grupo/docente/periodo/institución; desconocido, caducado, revocado e institución inactiva responden igual (404) | Implementado (candidato) |
 | Administración auditada | `portal:manage`, `portalshare.create`/`portalshare.revoke`, límites 10 por objetivo y 500 por institución, vigencia 1–180 días | Implementado (candidato) |
 | Límite de tasa de la ruta pública | — | Diferido a F12 |
+
+## Avance F11 (fase abierta; ver FASE_11_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-10.03 activación, renovación y cancelación | `transition_subscription` (tabla de movimientos, aceptación operativa antes de activar, cancelar conserva historial); `subscription-billing.sql`, HTTP, e2e | Implementado (candidato); renovación = pago con `coversTo` o `reactivate`, sin planificador |
+| RF-10.04 pagos, gracia y suspensión | `record_subscription_payment` (idempotente por proveedor + evento, desorden tolerado), `start_grace` acotada, `apply_subscription_lapse` | Implementado (candidato); sin proveedor ni webhook; notificaciones fuera |
+| BR-17 impago no borra datos; piloto cobra tras aceptación | suspendida/cancelada → 402 en mutaciones, lectura y reproducciones intactas; `activate` exige aceptación | Implementado (candidato) |
+| BR-18 derechos verificados en servidor | `resolve_tenant_entitlement` por estado; bloqueo en `structure_begin` y en las dos funciones F04 previas | Implementado (candidato); política candidata distinta a la de F03 |
+| RF-10.02/RF-10.03 vista de la institución | `GET institutions/:id/subscription` con `subscription:view`; nunca pagos ni otras instituciones | Implementado (candidato) |
+| RF-11.04 auditoría | `subscription_events` y `subscription_payments` append-only, sin claves de idempotencia | Parcial: sin integración con `/plataforma/auditoria` |
+| BR-19 | el rol de facturación no tiene privilegios académicos (`subscription-billing.sql`, `platform-catalogs.sql`) | Implementado (candidato) |
+| RF-10.05 exportación al terminar el servicio | — | Diferido (política de retención pendiente) |
+| Proveedor de pagos, precios, impuestos, CFDI, prorrateo, zona de facturación | — | Diferido (ADR/política pendientes) |

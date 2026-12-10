@@ -2,7 +2,7 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Put, Post, Query, Req, Res, StreamableFile, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy, createPortalShare, revokePortalShare, readPortalShares, readPublicSchedule } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy, createPortalShare, revokePortalShare, readPortalShares, readPublicSchedule, transitionSubscription, recordSubscriptionPayment, applySubscriptionLapse, readSubscriptionHistory, readMySubscription } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
@@ -24,7 +24,7 @@ import { occupancyReport, scheduleReport, type OccupancyDoc, type PublishedDoc, 
 import { ImportFileError, importTemplateRows, parseImportCsv, type ImportRow } from "../imports/csv";
 import { createSchedulingRunner } from "../scheduling/runner";
 import { applyEdits, EditError, type Placement } from "../scheduling/edits";
-import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseAuditCursor, parseInvitationAction, PlatformInputError, record } from "../platform/input";
+import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseSubscriptionTransition, parseSubscriptionPayment, parseLapse, parseAuditCursor, parseInvitationAction, PlatformInputError, record } from "../platform/input";
 const AUTH = Symbol("auth");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -99,6 +99,11 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
       readPlatformAudit(authClient, sessionDigest(secret), cursor, limit),
     createSubscription: (secret: string, input: ReturnType<typeof parseNewSubscription>, requestKey: string) =>
       createPlatformSubscription(authClient, sessionDigest(secret), input, requestKey),
+    transitionSubscription: (secret: string, id: string, input: ReturnType<typeof parseSubscriptionTransition>, requestKey: string) =>
+      transitionSubscription(authClient, sessionDigest(secret), id, input, requestKey),
+    recordPayment: (secret: string, id: string, input: ReturnType<typeof parseSubscriptionPayment>) => recordSubscriptionPayment(authClient, sessionDigest(secret), id, input),
+    applyLapse: (secret: string, asOf: string, requestKey: string) => applySubscriptionLapse(authClient, sessionDigest(secret), asOf, requestKey),
+    subscriptionHistory: (secret: string, id: string) => readSubscriptionHistory(authClient, sessionDigest(secret), id),
     editInstitution: (secret: string, id: string, name: string, requestKey: string) =>
       editPlatformInstitution(authClient, sessionDigest(secret), id, name, requestKey),
     changeInstitutionStatus: (secret: string, id: string, status: "ACTIVE" | "SUSPENDED", requestKey: string) =>
@@ -209,6 +214,7 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         createPortalShare(authClient, sessionDigest(secret), t, campus, period, input, secretDigest, key),
       portalRevoke: (secret: string, t: string, campus: string, share: string, key: string) => revokePortalShare(authClient, sessionDigest(secret), t, campus, share, key),
       publicSchedule: (secretDigest: string) => readPublicSchedule(authClient, secretDigest),
+      mySubscription: (secret: string, t: string) => readMySubscription(authClient, sessionDigest(secret), t),
       occupancy: (secret: string, t: string, campus: string, period: string) => readSpaceOccupancy(authClient, sessionDigest(secret), t, campus, period),
       importPreview: (secret: string, t: string, kind: "subject" | "teacher", rows: ImportRow[], key: string) => previewImportBatch(authClient, sessionDigest(secret), t, kind, rows, key),
       importConfirm: (secret: string, t: string, batch: string, key: string) => confirmImportBatch(authClient, sessionDigest(secret), t, batch, key),
@@ -562,6 +568,66 @@ export class PlatformCatalogController {
       case "ok": return result.subscription;
       default: throw new ServiceUnavailableException();
     }
+  }
+
+  /** F11: shared guard for platform subscription mutations (session, MFA/permission in the database, same-origin browser request). */
+  private async billing<T>(operation: PlatformOperation, target: string | null, headers: { cookie?: string; origin?: string; site?: string }, parse: () => T,
+    run: (secret: string, input: T) => Promise<{ outcome: string; [key: string]: unknown } | undefined>, resultKey: string) {
+    const secret = readSessionCookie(headers.cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    if (!allowsBrowserMutation(headers.origin, this.auth.origin, headers.site)) return this.deny(secret, operation, target, "origin");
+    let input: T;
+    try { input = parse(); }
+    catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const result = await run(secret, input).catch(() => { throw new ServiceUnavailableException(); });
+    switch (result?.outcome) {
+      case "forbidden": return this.deny(secret, operation, target, "permission");
+      case "missing": throw new NotFoundException();
+      case "conflict": throw new ConflictException();
+      case "invalid": throw new UnprocessableEntityException();
+      case "ok": return { [resultKey]: result[resultKey], ...(typeof result.duplicate === "boolean" ? { duplicate: result.duplicate } : {}) };
+      default: throw new ServiceUnavailableException();
+    }
+  }
+
+  @Post("subscriptions/lapse")
+  @HttpCode(201)
+  @Header("Cache-Control", "private, no-store")
+  async lapse(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") requestKey: unknown, @Body() body: unknown) {
+    let key = "";
+    return this.billing("subscription.lapse", null, { cookie, origin, site }, () => { key = parseIdempotencyKey(requestKey); return parseLapse(body); }, (secret, input) => this.auth.applyLapse(secret, input.asOf, key), "result");
+  }
+
+  @Post("subscriptions/:id/transitions")
+  @HttpCode(201)
+  @Header("Cache-Control", "private, no-store")
+  async transition(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") requestKey: unknown, @Param("id") id: unknown, @Body() body: unknown) {
+    let key = "", target = "";
+    return this.billing("subscription.transition", null, { cookie, origin, site }, () => { target = parseInstitutionId(id); key = parseIdempotencyKey(requestKey); return parseSubscriptionTransition(body); },
+      (secret, input) => this.auth.transitionSubscription(secret, target, input, key), "subscription");
+  }
+
+  /** Idempotent by (provider, eventId): the same event twice has no second effect. A signed provider webhook is not implemented (no provider selected). */
+  @Post("subscriptions/:id/payments")
+  @HttpCode(201)
+  @Header("Cache-Control", "private, no-store")
+  async payment(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Param("id") id: unknown, @Body() body: unknown) {
+    let target = "";
+    return this.billing("subscription.payment", null, { cookie, origin, site }, () => { target = parseInstitutionId(id); return parseSubscriptionPayment(body); },
+      (secret, input) => this.auth.recordPayment(secret, target, input), "payment");
+  }
+
+  @Get("subscriptions/:id/history")
+  @Header("Cache-Control", "private, no-store")
+  async subscriptionHistory(@Headers("cookie") cookie: string | undefined, @Param("id") id: unknown) {
+    const secret = readSessionCookie(cookie);
+    if (!secret || !await this.auth.sessions.validate(secret)) throw new UnauthorizedException();
+    let target: string;
+    try { target = parseInstitutionId(id); } catch (error) { if (error instanceof PlatformInputError) throw new UnprocessableEntityException(); throw error; }
+    const history = await this.auth.subscriptionHistory(secret, target).catch(() => { throw new ServiceUnavailableException(); });
+    if (!history) return this.deny(secret, "subscription.history", target, "permission");
+    if ((history as Record<string, unknown>).missing) throw new NotFoundException();
+    return history;
   }
 
   @Get("subscriptions")
@@ -1052,6 +1118,13 @@ export class InstitutionStructureController {
     res.setHeader("Content-Disposition", `attachment; filename="${base}.${format}"`);
     res.setHeader("X-Content-Type-Options", "nosniff");
     return new StreamableFile(kind.build(report));
+  }
+
+  /** F11: the institution sees its own plan, status and period (needs subscription:view); never payments or other institutions. */
+  @Get("institutions/:tenantId/subscription")
+  @Header("Cache-Control", "private, no-store")
+  readOwnSubscription(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown) {
+    return this.read(cookie, { tenantId }, "subscription", (secret, id) => this.auth.structure.mySubscription(secret, id.tenantId));
   }
 
   // F10: read-only portal through secret links (RF-07.03). The administration needs `portal:manage`; the public read is authorized by the secret alone.
