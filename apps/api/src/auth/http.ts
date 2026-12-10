@@ -67,8 +67,15 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
   }, createOidcTransactionStore(authClient), request);
   const schedulerUrl = env.SCHEDULER_URL?.trim(), schedulerToken = env.SCHEDULER_TOKEN?.trim();
   const scheduler = createSchedulingRunner(authClient, schedulerUrl && schedulerToken ? { url: schedulerUrl, token: schedulerToken } : null, request);
+  // F13: readiness answers only booleans; a database failure never exposes its message.
+  const ready = async () => {
+    const probe = (client: PrismaClient) => client.$queryRaw`SELECT 1`.then(() => true, () => false);
+    const [auth, runtime] = await Promise.all([probe(authClient), probe(runtimeClient)]);
+    return { database: auth && runtime, scheduler: schedulerUrl && schedulerToken ? "configured" : "not_configured" };
+  };
   return {
     origin,
+    ready,
     oidc,
     scheduler,
     sessions: createSessionService(createSessionStore(authClient)),

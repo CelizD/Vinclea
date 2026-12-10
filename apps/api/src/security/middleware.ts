@@ -10,6 +10,7 @@ type Response = {
   status(code: number): { json(body: unknown): unknown };
 };
 type NextFunction = () => void;
+import type { Metrics } from "./metrics";
 import { callerKey, classify, clientAddress, DEFAULT_POLICIES, SlidingWindowLimiter, type Policy, type PolicyName } from "./rate-limit";
 
 export type SecurityOptions = {
@@ -19,6 +20,7 @@ export type SecurityOptions = {
   trustedProxyHops?: number;
   log?: (line: string) => void;
   now?: () => number;
+  metrics?: Metrics;
 };
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -49,6 +51,7 @@ export function securityMiddleware(options: SecurityOptions = {}) {
     const started = now();
     res.on("finish", () => {
       const route = typeof req.route?.path === "string" ? (req.baseUrl ?? "") + req.route.path : "unmatched";
+      options.metrics?.record(req.method, route, res.statusCode, now() - started);
       log(JSON.stringify({ at: new Date(started).toISOString(), requestId: id, method: req.method, route, status: res.statusCode, ms: now() - started }));
     });
     const policy = classify(req.method, req.path);
@@ -56,6 +59,7 @@ export function securityMiddleware(options: SecurityOptions = {}) {
       const address = clientAddress(req.headers["x-forwarded-for"] as string | undefined, req.socket.remoteAddress, hops);
       const verdict = limiter.hit(callerKey(policy, address, typeof req.headers.cookie === "string" ? req.headers.cookie : undefined), policies[policy], now());
       if (!verdict.allowed) {
+        options.metrics?.rateLimited(policy);
         res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
         res.setHeader("Cache-Control", "no-store");
         res.status(429).json({ statusCode: 429, message: "Too Many Requests" });
