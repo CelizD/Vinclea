@@ -148,3 +148,16 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | SECURITY: CI de secretos y dependencias | `scripts/scan-secrets.mjs` + `pnpm audit` | Implementado (candidato); sin escaneo de imágenes |
 | TESTING: rendimiento medido sin SLA | `tests/performance/load-baseline.mjs` (CI: `/health`) | Parcial: solo línea base |
 | Revisión OWASP | tabla en FASE_12_PLAN.md | Parcial: autoevaluación, sin revisión externa |
+
+## Avance F13 (en curso; ver FASE_13_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| DEPLOYMENT: artefactos reproducibles | `Dockerfile` (api/web/worker), `apps/scheduler/Dockerfile`, `.dockerignore`; job `images` de CI (construye, no publica; no root; arranque y `/health`) | Implementado (candidato); no construido localmente (sin daemon), solo en CI |
+| DEPLOYMENT: configuración de producción segura | `apps/api/src/config.ts`; `tests/unit/ops.test.ts` | Implementado (candidato) |
+| INFRASTRUCTURE: salud y preparación | `GET /ready` (200/503, solo booleanos); bloque F13 en `browser-session.test.mjs` | Implementado (candidato) |
+| INFRASTRUCTURE: métricas | `GET /internal/metrics` (404 sin token, 401 con token erróneo; etiquetas = patrón de ruta y clase de estado) | Implementado (candidato); reglas de alerta pendientes |
+| Respaldo cifrado y restauración verificada | `scripts/backup.sh`, `scripts/restore-verify.sh`; paso de CI | Implementado (candidato); RPO/RTO sin definir; no ensayado en infraestructura real |
+| Migraciones seguras | `scripts/check-migrations.mjs`, `scripts/migrations-baseline.txt`; `check-migrations.test.ts`; paso de CI | Implementado (candidato) |
+| Runbooks | `docs/runbooks/*` | Borrador (candidato); pasos de proveedor marcados |
+| Proveedor, TLS/HSTS, Redis compartido, alertas, staging/producción reales | — | Diferido (ADR de hosting pendiente) |

@@ -27,6 +27,8 @@ jobs:
       - run: pnpm audit --audit-level high
       - name: Secret scan (F12)
         run: node scripts/scan-secrets.mjs
+      - name: Migration safety lint (F13)
+        run: node scripts/check-migrations.mjs
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test
   infrastructure:
@@ -124,6 +126,21 @@ jobs:
           BASE_URL=http://127.0.0.1:3001 PATHS=/health CONCURRENCY=10 DURATION_MS=2000 node tests/performance/load-baseline.mjs
           cd apps/worker
           node -e 'const {Queue,QueueEvents}=require("bullmq"); (async()=>{const connection={host:"127.0.0.1",port:6379};const q=new Queue("vinclea-smoke",{connection});const e=new QueueEvents("vinclea-smoke",{connection});try{await e.waitUntilReady();const j=await q.add("health",{});const result=await j.waitUntilFinished(e,15000);if(result.status!=="ok")throw Error("Unexpected worker result");}finally{await e.close();await q.close();}})().catch(e=>{console.error(e);process.exitCode=1;})'
+      - name: Backup and restore rehearsal (F13)
+        run: |
+          export BACKUP_DIR="$RUNNER_TEMP/backups" BACKUP_ALLOW_UNENCRYPTED=true
+          docker compose exec -T postgres psql -U vinclea -d vinclea -q -c "SELECT 1" >/dev/null
+          bash scripts/backup.sh
+          SOURCE_DATABASE_URL="$DATABASE_URL" ADMIN_DATABASE_URL="postgresql://vinclea:ci-local-only@127.0.0.1:5432/postgres" bash scripts/restore-verify.sh "$(ls "$BACKUP_DIR"/*.dump)"
+      - name: Readiness and metrics smoke (F13)
+        run: |
+          export METRICS_TOKEN=ci-metrics-token-0123456789abcdef0123456789
+          node apps/api/dist/main.js > /tmp/vinclea-api-f13.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3001/ready
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/internal/metrics)" = 401
+          curl --fail -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:3001/internal/metrics | grep -q vinclea_process_uptime_seconds
       - if: always()
         run: docker compose down -v
   python:
@@ -140,3 +157,24 @@ jobs:
       - name: Benchmark smoke (F07; measures, asserts no SLA)
         run: python benchmark.py --scenario small --time-limit 5
         working-directory: apps/scheduler
+  images:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images (F13; never pushed)
+        run: |
+          docker build --target api -t vinclea-api:ci .
+          docker build --target web -t vinclea-web:ci .
+          docker build --target worker -t vinclea-worker:ci .
+          docker build -t vinclea-scheduler:ci apps/scheduler
+      - name: Images run as non-root and start
+        run: |
+          for image in vinclea-api vinclea-web vinclea-worker vinclea-scheduler; do
+            test "$(docker run --rm --entrypoint id "$image:ci" -u)" != 0 || { echo "$image runs as root" >&2; exit 1; }
+          done
+          docker run -d --name sched -e SCHEDULER_TOKEN=ci-scheduler-token-0123456789abcdef vinclea-scheduler:ci
+          docker run -d --name api -p 3001:3001 vinclea-api:ci
+          trap 'docker rm -f sched api >/dev/null 2>&1 || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3001/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/ready)" = 200
+          docker exec sched python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status)"

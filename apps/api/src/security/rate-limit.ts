@@ -60,7 +60,7 @@ export class SlidingWindowLimiter {
 
 /** Which policy governs a request; `health` is never limited. Query strings and secrets never take part in the decision. */
 export function classify(method: string, path: string): PolicyName | null {
-  if (path === "/health" || path === "/api/health") return null;
+  if (path === "/health" || path === "/ready" || path === "/api/health") return null;
   if (path.startsWith("/api/v1/public/")) return "public";
   if (path.startsWith("/api/v1/auth/session")) return "auth";
   return method === "GET" || method === "HEAD" ? "read" : "write";

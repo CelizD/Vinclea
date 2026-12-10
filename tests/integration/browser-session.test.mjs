@@ -171,6 +171,35 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.ok(lines.some((line) => line.route === "/api/v1/public/schedules/:token" && line.status === 404 && typeof line.ms === "number"));
     assert.ok(!logged.join("\n").includes("S".repeat(43)));
   }
+  // F13: readiness reports booleans only; metrics exist only with a configured token and never carry identifiers.
+  {
+    const ready = await fetch(base + "/ready");
+    assert.equal(ready.status, 200);
+    const readyBody = await ready.json();
+    assert.equal(readyBody.status, "ready");
+    assert.equal(readyBody.checks.database, true);
+    assert.equal((await fetch(base + "/internal/metrics")).status, 404);
+    const down = await main.createApp({ ...runtime, ready: async () => ({ database: false, scheduler: "unknown" }) }, { log: () => undefined });
+    const token = "m".repeat(40);
+    const instrumented = await main.createApp(runtime, { log: () => undefined }, { METRICS_TOKEN: token });
+    try {
+      await down.listen(0, "127.0.0.1");
+      const failing = await fetch((await down.getUrl()) + "/ready");
+      assert.equal(failing.status, 503);
+      assert.deepEqual(await failing.json(), { status: "unavailable", checks: { database: false, scheduler: "unknown" } });
+      await instrumented.listen(0, "127.0.0.1");
+      const root = await instrumented.getUrl();
+      await fetch(root + "/api/v1/public/schedules/" + "M".repeat(43));
+      assert.equal((await fetch(root + "/internal/metrics")).status, 401);
+      assert.equal((await fetch(root + "/internal/metrics", { headers: { authorization: "Bearer " + "x".repeat(40) } })).status, 401);
+      const scrape = await fetch(root + "/internal/metrics", { headers: { authorization: "Bearer " + token } });
+      assert.equal(scrape.status, 200);
+      assert.match(scrape.headers.get("content-type"), /text\/plain/);
+      const text = await scrape.text();
+      assert.match(text, /vinclea_http_requests_total\{method="GET",route="\/api\/v1\/public\/schedules\/:token",status="4xx"\} 1/);
+      assert.ok(!text.includes("M".repeat(43)) && !text.includes(token));
+    } finally { await down.close(); await instrumented.close(); }
+  }
   // F12: limits apply per caller and answer 429 with Retry-After; the public portal route is the strictest.
   {
     const limited = await main.createApp(runtime, { policies: { public: { limit: 4, windowMs: 60_000 }, write: { limit: 3, windowMs: 60_000 } }, trustedProxyHops: 0, log: () => undefined });
@@ -206,6 +235,8 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.ok(routes.length > 100, "route enumeration found " + routes.length);
     const publicRoutes = new Map([
       ["GET /health", [200]],
+      ["GET /ready", [200]],
+      ["GET /internal/metrics", [404]],
       ["GET /api/v1/public/schedules/:token", [404]],
       ["POST /api/v1/auth/session/start", [303, 403]],
       ["POST /api/v1/auth/session/logout", [204]],
