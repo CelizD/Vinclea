@@ -135,3 +135,16 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | BR-19 | el rol de facturación no tiene privilegios académicos (`subscription-billing.sql`, `platform-catalogs.sql`) | Implementado (candidato) |
 | RF-10.05 exportación al terminar el servicio | — | Diferido (política de retención pendiente) |
 | Proveedor de pagos, precios, impuestos, CFDI, prorrateo, zona de facturación | — | Diferido (ADR/política pendientes) |
+
+## Avance F12 (fase abierta; ver FASE_12_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| SECURITY: rate limits por actor/IP | `security/rate-limit.ts` y `middleware.ts`; 429 con `Retry-After`; `security.test.ts`, bloque F12 HTTP | Implementado (candidato); por instancia |
+| SECURITY: auditoría con request_id, sin tokens | `X-Request-Id`, bitácora de ruta sin secretos; pruebas unitarias y HTTP | Implementado (candidato); sin agregación (F13) |
+| SECURITY: CSP/cabeceras, no exponer datos en portal público | `next.config.mjs`, cabeceras de la API; e2e de cabeceras | Implementado (candidato); `unsafe-inline`, HSTS en F13 |
+| SECURITY/TESTING: pruebas de autorización negativas | barrido deny-by-default de todas las rutas (111) en `browser-session.test.mjs` | Implementado (candidato) |
+| RF-11.04 auditoría de suscripciones | `read_platform_audit` incluye `subscription.transition`/`payment` sin detalles | Implementado (candidato) |
+| SECURITY: CI de secretos y dependencias | `scripts/scan-secrets.mjs` + `pnpm audit` | Implementado (candidato); sin escaneo de imágenes |
+| TESTING: rendimiento medido sin SLA | `tests/performance/load-baseline.mjs` (CI: `/health`) | Parcial: solo línea base |
+| Revisión OWASP | tabla en FASE_12_PLAN.md | Parcial: autoevaluación, sin revisión externa |

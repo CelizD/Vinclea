@@ -33,6 +33,7 @@ INSERT INTO public.campuses (id, tenant_id, code, name) SELECT campus_a, inst, '
 INSERT INTO public.campus_grants (tenant_id, membership_id, campus_id) SELECT inst, m_admin, campus_a FROM ctx;
 INSERT INTO public.platform_subscription_managers (user_id) SELECT pm FROM ctx;
 INSERT INTO public.platform_catalog_readers (user_id) SELECT pm FROM ctx UNION ALL SELECT reader FROM ctx;
+INSERT INTO public.platform_audit_readers (user_id) SELECT pm FROM ctx;
 INSERT INTO public.plan_versions (id, key, name, version) SELECT plan1, 'sb-plan', 'Plan SB', 1 FROM ctx UNION ALL SELECT plan2, 'sb-plan', 'Plan SB', 2 FROM ctx;
 INSERT INTO public.plan_entitlements (plan_version_id, key, "limit") SELECT plan1, 'campuses', 2 FROM ctx UNION ALL SELECT plan2, 'campuses', NULL FROM ctx;
 
@@ -217,6 +218,14 @@ BEGIN
   h := public.read_subscription_history(c.s_pm, sub);
   IF jsonb_array_length(h->'events') < 8 OR jsonb_array_length(h->'payments') <> 7 OR h::text ~* 'idempot|digest|request_key' THEN RAISE EXCEPTION 'history: %', h; END IF;
   IF public.read_subscription_history(c.s_reader, sub) IS NULL OR public.read_subscription_history(c.s_reader, gen_random_uuid()) IS DISTINCT FROM jsonb_build_object('missing', true) THEN RAISE EXCEPTION 'reader history'; END IF;
+
+  -- F12: the unified platform audit lists lifecycle and payment events, without reasons, amounts or provider data; readers only.
+  h := public.read_platform_audit(c.s_pm, NULL, NULL, 100);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(h->'items') i WHERE i->>'operation' = 'subscription.payment' AND i->>'outcome' = 'applied' AND i->>'targetId' = sub::text)
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(h->'items') i WHERE i->>'operation' = 'subscription.transition' AND i->>'targetId' = sub::text AND i->>'actorUserId' = c.pm::text) THEN
+    RAISE EXCEPTION 'audit lacks subscription events: %', h; END IF;
+  IF h::text ~* 'Aceptación|Mejora|Acuerdo|150000|manual|paid-1|MXN' THEN RAISE EXCEPTION 'audit leaks subscription details: %', h; END IF;
+  IF public.read_platform_audit(c.s_reader, NULL, NULL, 10) IS NOT NULL THEN RAISE EXCEPTION 'audit read without audit permission'; END IF;
 
   -- Cancellation keeps history and refuses further changes; the institution cannot mutate afterwards.
   r := public.transition_subscription(c.s_pm, sub, 'cancel', 'Fin de servicio', NULL, NULL, 'tx-c1');

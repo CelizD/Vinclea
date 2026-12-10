@@ -8,6 +8,10 @@ info:
     properties. Authorization (session, active membership, permission, campus grant, MFA) is decided in PostgreSQL;
     identifiers in the path never grant scope. Repeating a key with the same body returns the original result;
     with a different body or another operation it answers 409.
+    F12 (candidate): every route may also answer 429 { statusCode, message } with Retry-After when the caller exceeds its
+    rate limit (public portal 60/min per address; sign-in 60/min per address; authenticated writes 300/min and reads 1200/min
+    per session); every response carries X-Request-Id (a well-formed inbound value is echoed, otherwise generated). Limits are
+    per API instance and are candidates, not commitments.
 servers:
   - url: /api/v1
 security:

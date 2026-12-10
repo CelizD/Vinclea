@@ -25,6 +25,8 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm audit --audit-level high
+      - name: Secret scan (F12)
+        run: node scripts/scan-secrets.mjs
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test
   infrastructure:
@@ -119,6 +121,7 @@ jobs:
           WORKER_PID=$!
           trap 'kill "$API_PID" "$WORKER_PID" 2>/dev/null || true' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3001/health
+          BASE_URL=http://127.0.0.1:3001 PATHS=/health CONCURRENCY=10 DURATION_MS=2000 node tests/performance/load-baseline.mjs
           cd apps/worker
           node -e 'const {Queue,QueueEvents}=require("bullmq"); (async()=>{const connection={host:"127.0.0.1",port:6379};const q=new Queue("vinclea-smoke",{connection});const e=new QueueEvents("vinclea-smoke",{connection});try{await e.waitUntilReady();const j=await q.add("health",{});const result=await j.waitUntilFinished(e,15000);if(result.status!=="ok")throw Error("Unexpected worker result");}finally{await e.close();await q.close();}})().catch(e=>{console.error(e);process.exitCode=1;})'
       - if: always()
