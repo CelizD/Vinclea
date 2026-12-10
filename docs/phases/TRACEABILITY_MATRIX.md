@@ -122,7 +122,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | Administración auditada | `portal:manage`, `portalshare.create`/`portalshare.revoke`, límites 10 por objetivo y 500 por institución, vigencia 1–180 días | Implementado (candidato) |
 | Límite de tasa de la ruta pública | — | Diferido a F12 |
 
-## Avance F11 (fase abierta; ver FASE_11_PLAN.md)
+## Avance F11 (fase cerrada con alcance diferido; ver FASE_11_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|

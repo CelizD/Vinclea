@@ -1,6 +1,6 @@
 # FASE 11 — Suscripciones y facturación (plan)
 
-Issue de seguimiento: #12. Alcance: RF-10.03 (suscripción mensual, activación, renovación y cancelación) y RF-10.04 (registro de pagos, gracia, suspensión; las notificaciones quedan fuera), BR-17 y BR-18; `SUBSCRIPTION_ENGINE.md` v1.1 candidata. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). Depende de F03 (planes versionados, asignación manual, `resolve_tenant_entitlement`).
+Issue de seguimiento: #12. Alcance: RF-10.03 (suscripción mensual, activación, renovación y cancelación) y RF-10.04 (registro de pagos, gracia, suspensión; las notificaciones quedan fuera), BR-17 y BR-18; `SUBSCRIPTION_ENGINE.md` v1.1 candidata. Estado: **cerrada por instrucción expresa del propietario (2026-12-10)** con alcance diferido (ver `FASE_11_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar y las especificaciones F00 son borradores. Depende de F03 (planes versionados, asignación manual, `resolve_tenant_entitlement`).
 
 ## Hallazgo que condiciona el diseño
 No hay proveedor de pagos, precios, impuestos, zona de facturación ni política de gracia aprobados (`SUBSCRIPTION_ENGINE.md` los lista como pendientes). Por eso F11 **no inventa** un proveedor, un webhook firmado, importes ni facturación fiscal: modela el ciclo de vida, un libro de eventos de pago neutral al proveedor y la aplicación de la suspensión, todo operado por la plataforma. Un webhook firmado queda para cuando exista el ADR del proveedor.
@@ -36,7 +36,7 @@ No hay proveedor de pagos, precios, impuestos, zona de facturación ni política
 Cada rebanada incluye pruebas positivas y negativas, trazabilidad y paso en CI.
 
 ## Estado de la fase
-Las cinco rebanadas están implementadas como **candidatas**; la fase sigue **abierta** hasta que el propietario la cierre. Verificado: suite SQL `subscription-billing.sql`, `platform-catalogs.sql` (política de derechos actualizada), `institution-admin-permissions.sql` (11 permisos), prueba HTTP, pruebas unitarias, e2e simulados (panel de plataforma y `/configuracion/suscripcion`), lint y typecheck.
+Las cinco rebanadas están implementadas como **candidatas**; la fase fue cerrada formalmente (2026-12-10) sin aprobar las decisiones candidatas. Verificado: suite SQL `subscription-billing.sql`, `platform-catalogs.sql` (política de derechos actualizada), `institution-admin-permissions.sql` (11 permisos), prueba HTTP, pruebas unitarias, e2e simulados (panel de plataforma y `/configuracion/suscripcion`), lint y typecheck.
 
 ## Riesgos y límites conocidos
 - Sin proveedor: los eventos de pago los registra manualmente un operador de plataforma; no hay webhook autenticado ni conciliación contra un proveedor.
