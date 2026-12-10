@@ -2,7 +2,12 @@ openapi: 3.1.0
 info:
   title: VINCLEA Platform Administration
   version: 0.1.0
-  description: Candidate contract for RF-10.01 and RF-10.02.
+  description: >
+    Candidate contract for RF-10.01 and RF-10.02 (and F11 subscription lifecycle).
+    F12 (candidate): every route may also answer 429 { statusCode, message } with Retry-After when the caller exceeds its
+    rate limit (public portal 60/min per address; sign-in 60/min per address; authenticated writes 300/min and reads 1200/min
+    per session); every response carries X-Request-Id (a well-formed inbound value is echoed, otherwise generated). Limits are
+    per API instance and are candidates, not commitments.
 servers:
   - url: /api/v1
 security:

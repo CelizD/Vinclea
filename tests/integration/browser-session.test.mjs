@@ -135,7 +135,9 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     }
   });
 
-  const app = await main.createApp(runtime);
+  // F12: this long scenario fires thousands of requests; the limits are scaled up here and verified separately below.
+  const logged = [];
+  const app = await main.createApp(runtime, { scale: 1000, log: (line) => logged.push(line) });
   t.after(() => app.close());
   const fixtureAdmin = new database.PrismaClient();
   t.after(async () => {
@@ -156,6 +158,76 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
   const post = (path, headers) => fetch(base + path, { method: "POST", headers, redirect: "manual" });
   assert.equal((await post(sessionPath, { origin: trustedOrigin, authorization: "Bearer fixture-access" })).status, 404);
   assert.equal((await post(sessionPath + "/start", {})).status, 403);
+  // F12: every response carries a request id and API security headers; the access log holds route patterns only.
+  {
+    const health = await fetch(base + "/health", { headers: { "x-request-id": "ci-request-0001" } });
+    assert.equal(health.headers.get("x-request-id"), "ci-request-0001");
+    assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+    assert.match(health.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    const hostile = await fetch(base + "/health", { headers: { "x-request-id": "bad id" } });
+    assert.match(hostile.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
+    await fetch(base + "/api/v1/public/schedules/" + "S".repeat(43));
+    const lines = logged.map((line) => JSON.parse(line));
+    assert.ok(lines.some((line) => line.route === "/api/v1/public/schedules/:token" && line.status === 404 && typeof line.ms === "number"));
+    assert.ok(!logged.join("\n").includes("S".repeat(43)));
+  }
+  // F12: limits apply per caller and answer 429 with Retry-After; the public portal route is the strictest.
+  {
+    const limited = await main.createApp(runtime, { policies: { public: { limit: 4, windowMs: 60_000 }, write: { limit: 3, windowMs: 60_000 } }, trustedProxyHops: 0, log: () => undefined });
+    try {
+      await limited.listen(0, "127.0.0.1");
+      const root = await limited.getUrl();
+      const statuses = [];
+      for (let i = 0; i < 6; i++) statuses.push((await fetch(root + "/api/v1/public/schedules/" + "L".repeat(43))).status);
+      assert.deepEqual(statuses, [404, 404, 404, 404, 429, 429]);
+      const denied = await fetch(root + "/api/v1/public/schedules/" + "L".repeat(43));
+      assert.ok(Number(denied.headers.get("retry-after")) >= 1);
+      assert.equal(denied.headers.get("cache-control"), "no-store");
+      // Without a trusted proxy a client-supplied X-Forwarded-For cannot pick a fresh bucket (behind the web proxy only its last entry counts).
+      const evaded = await fetch(root + "/api/v1/public/schedules/" + "L".repeat(43), { headers: { "x-forwarded-for": "198.51.100." + 7 } });
+      assert.equal(evaded.status, 429);
+      // Health and other classes are unaffected; sessions are separate buckets from addresses.
+      assert.equal((await fetch(root + "/health")).status, 200);
+      const writes = [];
+      for (let i = 0; i < 5; i++) writes.push((await fetch(root + "/api/v1/institutions/" + fixture(7) + "/campuses", { method: "POST", headers: { cookie: "vinclea_session=a", "content-type": "application/json" }, body: "{}" })).status);
+      assert.deepEqual(writes.map((status) => status === 429), [false, false, false, true, true]);
+      const other = await fetch(root + "/api/v1/institutions/" + fixture(7) + "/campuses", { method: "POST", headers: { cookie: "vinclea_session=b", "content-type": "application/json" }, body: "{}" });
+      assert.notEqual(other.status, 429);
+    } finally { await limited.close(); }
+  }
+
+  // F12: deny by default. Every registered route, called with no session, must be refused (401/403) or hidden (404); only the
+  // reviewed public routes may answer otherwise. A new route that forgets authorization fails here.
+  {
+    const instance = app.getHttpAdapter().getInstance();
+    const stack = (instance.router ?? instance._router).stack;
+    const routes = [];
+    for (const layer of stack) if (layer.route) for (const method of Object.keys(layer.route.methods)) routes.push({ method: method.toUpperCase(), path: layer.route.path });
+    assert.ok(routes.length > 100, "route enumeration found " + routes.length);
+    const publicRoutes = new Map([
+      ["GET /health", [200]],
+      ["GET /api/v1/public/schedules/:token", [404]],
+      ["POST /api/v1/auth/session/start", [303, 403]],
+      ["POST /api/v1/auth/session/logout", [204]],
+    ]);
+    // Path segments such as :kind are validated before authorization (a closed list, nothing to learn), so try real values.
+    const kinds = ["levels", "programs", "grades", "units", "buildings", "floors", "shifts", "blocks", "subjects", "teachers", "subject", "teacher", "equipment", "spaces", "window", "windows", "exception", "exceptions"];
+    const unexpected = [];
+    for (const route of routes) {
+      const key = route.method + " " + route.path;
+      const hasKind = route.path.includes(":kind");
+      const statuses = [];
+      for (const kind of hasKind ? kinds : [null]) {
+        const url = base + route.path.replace(/:[A-Za-z]+/g, (name) => name === ":token" ? "A".repeat(43) : name === ":kind" ? kind : fixture(7)) + (route.path.endsWith("/export") ? "?format=csv" : "");
+        const response = await fetch(url, { method: route.method, redirect: "manual", headers: route.method === "GET" ? {} : { "content-type": "application/json", "idempotency-key": "sweep", origin: trustedOrigin }, body: route.method === "GET" ? undefined : "{}" });
+        statuses.push(response.status);
+      }
+      const allowed = publicRoutes.get(key) ?? [401, 403, 404];
+      const refused = statuses.filter((status) => allowed.includes(status));
+      if (refused.length === 0 || statuses.some((status) => !allowed.includes(status) && !(hasKind && status === 422))) unexpected.push(`${key} -> ${[...new Set(statuses)].join(",")}`);
+    }
+    assert.deepEqual(unexpected, []);
+  }
 
   async function start() {
     const fromStart = await post(sessionPath + "/start", { origin: trustedOrigin });

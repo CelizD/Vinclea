@@ -11,7 +11,7 @@ type AuditEvent = { id: string; occurredAt: string; actorUserId: string; operati
 const operations: Record<string, string> = {
   "catalog.read": "Consulta de catálogos", "institution.onboard": "Alta de institución", "institution.edit": "Edición de institución",
   "institution.status": "Cambio de estado", "plan.publish": "Publicación de plan", "subscription.create": "Asignación de suscripción",
-  "subscription.read": "Consulta de suscripciones", "audit.read": "Consulta de auditoría",
+  "subscription.read": "Consulta de suscripciones", "subscription.transition": "Cambio en la suscripción", "subscription.payment": "Evento de pago", "subscription.lapse": "Evaluación de vencimientos", "subscription.history": "Consulta del historial de suscripción", "audit.read": "Consulta de auditoría",
 };
 const outcomes: Record<string, string> = {
   applied: "Aplicada", "denied:permission": "Denegada: sin permiso", "denied:mfa_required": "Denegada: requiere MFA", "denied:origin": "Denegada: origen no válido",

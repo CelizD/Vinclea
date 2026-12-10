@@ -59,3 +59,19 @@ for (const theme of ["light", "dark"] as const) {
     for (const r of ratios) expect(r.ratio, r.pair).toBeGreaterThanOrEqual(r.minimum);
   });
 }
+
+test("pages are served with hardening headers and the portal never leaks its URL in a Referer", async ({ request }) => {
+  const page = await request.get("/login");
+  const headers = page.headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["content-security-policy"]).toContain("object-src 'none'");
+  expect(headers["content-security-policy"]).not.toMatch(/script-src[^;]*\*|unsafe-eval/);
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["x-powered-by"]).toBeUndefined();
+  const portal = (await request.get("/portal/" + "A".repeat(43))).headers();
+  expect(portal["referrer-policy"]).toBe("no-referrer");
+  expect(portal["cache-control"]).toContain("no-store");
+  expect(portal["x-robots-tag"]).toContain("noindex");
+});
