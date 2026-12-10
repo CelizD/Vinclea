@@ -149,7 +149,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | TESTING: rendimiento medido sin SLA | `tests/performance/load-baseline.mjs` (CI: `/health`) | Parcial: solo línea base |
 | Revisión OWASP | tabla en FASE_12_PLAN.md | Parcial: autoevaluación, sin revisión externa |
 
-## Avance F13 (en curso; ver FASE_13_PLAN.md)
+## Avance F13 (fase cerrada con alcance diferido; ver FASE_13_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|

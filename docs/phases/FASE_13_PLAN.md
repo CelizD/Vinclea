@@ -1,6 +1,6 @@
 # FASE 13 — Producción (plan)
 
-Issue de seguimiento: #14. Fuentes: `DEPLOYMENT_GUIDE.md`, `INFRASTRUCTURE_ARCHITECTURE.md`. Estado: **implementada como candidata, sin PR**. Las especificaciones F00 son borradores y las decisiones candidatas siguen sin aprobar.
+Issue de seguimiento: #14. Fuentes: `DEPLOYMENT_GUIDE.md`, `INFRASTRUCTURE_ARCHITECTURE.md`. Estado: **cerrada por instrucción expresa del propietario (2026-12-10)** con alcance diferido (ver `FASE_13_ACCEPTANCE.md`). Las especificaciones F00 son borradores y las decisiones candidatas siguen sin aprobar.
 
 ## Hallazgo que condiciona el diseño
 No existe ADR de hosting, proveedor, RPO ni RTO. F13 entrega por tanto artefactos y controles **independientes del proveedor** y runbooks con los pasos de proveedor marcados `[PROVEEDOR]`. No se despliega nada, no se inventan umbrales ni proveedores.
