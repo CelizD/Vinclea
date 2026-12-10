@@ -174,7 +174,8 @@ jobs:
           done
           docker run -d --name sched -e SCHEDULER_TOKEN=ci-scheduler-token-0123456789abcdef vinclea-scheduler:ci
           docker run -d --name api -p 3001:3001 vinclea-api:ci
-          trap 'docker rm -f sched api >/dev/null 2>&1 || true' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3001/health
+          trap 'docker logs api 2>&1 | tail -30 || true; docker rm -f sched api >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:3001/health && break; sleep 2; done
+          curl --fail http://127.0.0.1:3001/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/ready)" = 200
           docker exec sched python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3).status)"
