@@ -172,3 +172,13 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | Retroalimentación e incidencias | `docs/pilot/FEEDBACK_LOG.md` | Plantilla |
 | Exportación y devolución de datos | `docs/pilot/EXIT_AND_DATA_RETURN.md` | Procedimiento borrador; exportación completa no implementada |
 | Ejecución del piloto, aceptación firmada | — | Bloqueada (institución, hosting, base legal, retención) |
+
+## Avance F15 (preparación; ver FASE_15_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| Preparación de lanzamiento | `docs/launch/LAUNCH_READINESS.md` | Borrador; puertas sin cumplir |
+| Soporte | `docs/launch/SUPPORT_MODEL.md` (BR-19 respetado) | Borrador; SLA y canales pendientes |
+| Onboarding | `docs/launch/CUSTOMER_ONBOARDING.md` | Borrador |
+| Decisiones comerciales/legales | `docs/launch/COMMERCIAL_PENDING_DECISIONS.md` | Registradas; ninguna tomada |
+| Lanzamiento comercial real | — | Bloqueado (F14 real, hosting, precios, pasarela, legal) |
