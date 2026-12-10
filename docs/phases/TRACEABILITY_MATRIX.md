@@ -161,3 +161,14 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | Migraciones seguras | `scripts/check-migrations.mjs`, `scripts/migrations-baseline.txt`; `check-migrations.test.ts`; paso de CI | Implementado (candidato) |
 | Runbooks | `docs/runbooks/*` | Borrador (candidato); pasos de proveedor marcados |
 | Proveedor, TLS/HSTS, Redis compartido, alertas, staging/producción reales | — | Diferido (ADR de hosting pendiente) |
+
+## Avance F14 (preparación; ver FASE_14_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| Piloto con datos autorizados | `docs/pilot/PILOT_PROTOCOL.md` | Borrador; puertas previas sin cumplir |
+| Capacitación | `docs/pilot/TRAINING_GUIDE.md` | Borrador; no impartida |
+| RF-10.03 / BR-17: cobro tras aceptación operativa | acción `accept` (F11) + `docs/pilot/OPERATIONAL_ACCEPTANCE.md` | Mecanismo implementado (candidato); aceptación real pendiente |
+| Retroalimentación e incidencias | `docs/pilot/FEEDBACK_LOG.md` | Plantilla |
+| Exportación y devolución de datos | `docs/pilot/EXIT_AND_DATA_RETURN.md` | Procedimiento borrador; exportación completa no implementada |
+| Ejecución del piloto, aceptación firmada | — | Bloqueada (institución, hosting, base legal, retención) |
