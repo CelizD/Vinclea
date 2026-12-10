@@ -1,6 +1,6 @@
 # FASE 10 — Portales (plan)
 
-Issue de seguimiento: #11. Alcance: RF-07.03 (portal estudiantil de solo lectura, responsive, con exposición pública configurable y minimizada) y la consulta del docente a su propio horario (matriz de acceso: docente «alcance autorizado»); BR-22, BR-14. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). Depende de F08 (horario publicado).
+Issue de seguimiento: #11. Alcance: RF-07.03 (portal estudiantil de solo lectura, responsive, con exposición pública configurable y minimizada) y la consulta del docente a su propio horario (matriz de acceso: docente «alcance autorizado»); BR-22, BR-14. Estado: **cerrada por instrucción expresa del propietario (2026-12-10)** con alcance diferido (ver `FASE_10_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar y las especificaciones F00 son borradores. Depende de F08 (horario publicado).
 
 ## Hallazgo que condiciona el diseño
 No existe todavía un flujo para dar de alta cuentas de alumnos o docentes: las invitaciones de F02 solo cubren al primer administrador de la institución, y `DATA_PRIVACY.md` pide **no requerir padrón nominal** y consultar por grupo cuando baste. Un portal con cuentas personales exigiría un ADR de identidad (invitaciones masivas, proveedor, recuperación, MFA) que no está aprobado. Por eso F10 **no inventa ese flujo**.
@@ -32,7 +32,7 @@ No existe todavía un flujo para dar de alta cuentas de alumnos o docentes: las 
 Cada rebanada incluye pruebas positivas y negativas, trazabilidad y paso en CI.
 
 ## Estado de la fase
-Las cinco rebanadas están implementadas como **candidatas**; la fase sigue **abierta** hasta que el propietario la cierre. Verificado: suite SQL `schedule-versions.sql` (incluye enlaces, caducidad y guardas), `institution-admin-permissions.sql` (10 permisos), prueba HTTP, pruebas unitarias, e2e simulados (`/configuracion/portal`, `/portal/<token>`), lint y typecheck.
+Las cinco rebanadas están implementadas como **candidatas**; la fase fue cerrada formalmente (2026-12-10) sin aprobar las decisiones candidatas. Verificado: suite SQL `schedule-versions.sql` (incluye enlaces, caducidad y guardas), `institution-admin-permissions.sql` (10 permisos), prueba HTTP, pruebas unitarias, e2e simulados (`/configuracion/portal`, `/portal/<token>`), lint y typecheck.
 
 ## Riesgos y límites conocidos
 - **Sin límite de tasa** en `GET /public/schedules/:token` (diferido a F12); se apoya en 256 bits de entropía.
