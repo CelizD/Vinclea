@@ -99,6 +99,8 @@ jobs:
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/import-batches.sql
       - name: Subscription billing SQL suite (F11)
         run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/subscription-billing.sql
+      - name: Institution data export SQL suite (RF-10.05)
+        run: docker compose exec -T postgres psql -U vinclea -d vinclea -v ON_ERROR_STOP=1 < tests/integration/institution-export.sql
       - run: docker compose exec -T redis redis-cli ping
       - run: pnpm --filter @vinclea/api... build
       - run: pnpm --filter @vinclea/worker build

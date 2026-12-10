@@ -752,7 +752,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"portal:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"},{key:"subscription:view"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"institution:export"},{key:"portal:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"},{key:"subscription:view"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -770,7 +770,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view', 'institution:export')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -1376,6 +1376,27 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal((await (await exportOf("space-occupancy", "", elevatedCookie, 2, fixture(998))).json()).occupancy, null);
         assert.equal((await exportOf("space-occupancy/export", "?format=csv", elevatedCookie, 2, fixture(998))).status, 404);
       }
+      // RF-10.05 (candidate): the administrator exports the institution's own data; audited, never another institution's.
+      {
+        const exportData = (key, opts) => send("/export", {}, key, opts);
+        assert.equal((await exportData("f16-a", { session: "" })).status, 401);
+        assert.equal((await exportData("f16-a", { origin: "https://evil.invalid" })).status, 403);
+        assert.equal((await exportData("f16-a", { tenant: 3 })).status, 403);
+        assert.equal((await exportData("")).status, 422);
+        assert.equal((await send("/export", { extra: 1 }, "f16-a")).status, 422);
+        const exported = await exportData("f16-a");
+        assert.equal(exported.status, 201);
+        assert.match(exported.headers.get("content-disposition"), /attachment; filename="vinclea-institution-export\.json"/);
+        assert.match(exported.headers.get("cache-control"), /no-store/);
+        const document = await exported.json();
+        assert.equal(document.format, "vinclea.institution-export");
+        assert.equal(document.version, 1);
+        assert.ok(document.structure.campuses.length >= 1 && Array.isArray(document.academics.subjects) && Array.isArray(document.schedules.versions));
+        const text = JSON.stringify(document);
+        assert.ok(!text.includes("tenant_id") && !text.includes("token_digest") && !text.includes("@example.test"));
+        assert.ok(!document.structure.campuses.some((campus) => campus.id === fixture(6)));
+        assert.equal((await exportData("f16-a")).status, 201);
+      }
       // F10: read-only portal through secret links; the public read is authorized by the secret alone and shows the published version, minimized.
       {
         const sharesPath = `/portal/campuses/${fixture(4)}/periods/${periodC.id}/shares`;
@@ -1649,7 +1670,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view', 'institution:export'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

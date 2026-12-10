@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, canPortal: true, canSubscription: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, canPortal: true, canSubscription: true, canExport: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -1007,4 +1007,39 @@ test("a member without subscription permission is shown nothing about the plan",
   });
   await page.goto("/configuracion/suscripcion");
   await expect(page.getByText("no tiene permiso para ver la suscripción")).toBeVisible();
+});
+
+test("the administrator downloads the institution's data as one audited JSON file", async ({ page }) => {
+  let failing = false;
+  const document = { format: "vinclea.institution-export", version: 1, institution: { name: "Colegio Uno" }, structure: { campuses: [] }, academics: { subjects: [] }, schedules: { versions: [] } };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path === `institutions/${id(1)}/export`) return failing ? json(route, 503, {}) : json(route, 201, document);
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/exportacion");
+  await expect(page.getByText("No incluye cuentas ni correos de usuarios")).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descargar exportación" }).click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toBe("vinclea-institution-export.json");
+  expect(JSON.parse(await (await import("node:fs/promises")).readFile((await file.path()) as string, "utf8"))).toEqual(document);
+  await expect(page.getByRole("status")).toContainText("Queda registrada en la auditoría");
+  const exportCalls = calls.filter((call) => call.path.endsWith("/export"));
+  expect(exportCalls).toHaveLength(1);
+  expect(exportCalls[0].key).toMatch(/^[0-9a-f-]{36}$/);
+  failing = true;
+  await page.getByRole("button", { name: "Descargar exportación" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("No se pudo generar la exportación");
+});
+
+test("a member without export permission is offered nothing to download", async ({ page }) => {
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, { institutions: [{ ...scope.institutions[0], canExport: false }] });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/exportacion");
+  await expect(page.getByText("no tiene permiso para exportar los datos")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Descargar exportación" })).toHaveCount(0);
+  expect(calls.some((call) => call.path.endsWith("/export"))).toBe(false);
 });

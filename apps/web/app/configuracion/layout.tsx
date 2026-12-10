@@ -18,6 +18,7 @@ const sections = [
   { href: "/configuracion/importacion", label: "Importación" },
   { href: "/configuracion/portal", label: "Portal" },
   { href: "/configuracion/suscripcion", label: "Suscripción" },
+  { href: "/configuracion/exportacion", label: "Exportación de datos" },
   { href: "/configuracion/auditoria", label: "Auditoría" },
 ];
 

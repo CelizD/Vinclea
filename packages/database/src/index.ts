@@ -593,6 +593,12 @@ export async function readPublicSchedule(client: PrismaClient, secretDigest: str
   return result[0]?.result;
 }
 
+// RF-10.05 (candidate): an institution administrator exports the institution's own data (audited; allowed while suspended or cancelled).
+export async function exportInstitutionData(client: PrismaClient, digest: string, tenantId: string, requestKey: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; export?: Prisma.JsonValue } }>>`SELECT public.export_institution_data(${digest}, ${tenantId}::uuid, ${requestKey}) AS result`;
+  return result[0]?.result;
+}
+
 // F11: subscription lifecycle, payment ledger and the institution's own view (platform manager sessions only, except readMySubscription).
 type BillingOutcome = "ok" | "forbidden" | "invalid" | "missing" | "conflict";
 export async function transitionSubscription(client: PrismaClient, digest: string, subscriptionId: string, input: { action: string; reason: string; graceEnd: string | null; planVersionId: string | null }, requestKey: string) {
