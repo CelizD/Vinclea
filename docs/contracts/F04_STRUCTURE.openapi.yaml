@@ -1059,6 +1059,41 @@ paths:
         "200": { description: "OK" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/portal/campuses/{campusId}/periods/{periodId}/shares:
+    get:
+      operationId: listPortalShares
+      summary: "CANDIDATE (F10). Needs portal:manage and the campus. Lists links with label, options, expiry and status (active|expired|revoked); never returns a secret."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createPortalShare
+      summary: "CANDIDATE (F10, RF-07.03). Idempotency-Key required. Body { kind group|teacher, targetId, showTeacher, showSpace, days 1..180 }. 201 { share, link { token, path } }: the secret is shown once; a replay returns link null. 409 at 10 live links per target or 500 per institution."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "201": { description: "Created" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/portal/campuses/{campusId}/shares/{shareId}/revocation:
+    post:
+      operationId: revokePortalShare
+      summary: "CANDIDATE (F10). Idempotency-Key required. Empty body. Revokes the link at once; audited."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "201": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /public/schedules/{token}:
+    get:
+      operationId: readPublicSchedule
+      summary: "CANDIDATE (F10, RF-07.03). No session; the secret authorizes. Read-only, published version only, minimized. 200 { schedule } (published:false when none yet). Unknown, expired, revoked or inactive-institution links all answer the same 404. Headers: Cache-Control no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex."
+      security: []
+      parameters: [ { name: token, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } } ]
+      responses:
+        "200": { description: "OK" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     BrowserSession:

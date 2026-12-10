@@ -2,11 +2,12 @@ import {
   Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
   Param, Patch, Put, Post, Query, Req, Res, StreamableFile, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy } from "@vinclea/database";
+import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy, createPortalShare, revokePortalShare, readPortalShares, readPublicSchedule } from "@vinclea/database";
 import { allowsBrowserMutation } from "./csrf";
 import { resolveIdentity } from "./resolve-identity";
 import { authenticateToken } from "./introspection";
 import { createBrowserOidc, OIDC_COOKIE } from "./oidc";
+import { createHash, randomBytes } from "node:crypto";
 import { SESSION_COOKIE, clearSessionCookie, sessionDigest } from "./session-policy";
 import { createSessionService } from "./session-service";
 
@@ -15,7 +16,7 @@ type RedirectResponse = {
   setHeader(name: string, value: string | string[]): void;
   redirect(status: number, location: string): void;
 };
-import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters, parseImportKind, parseImportBody, parseReportFormat, type ReportFormat } from "../structure/input";
+import { parseElementEdit, parseActivation, parseAcademicKind, parseCampusKind, parseCodeName, parseFloor, parseLevel, parseGrade, parseUnit, parseBlock, parseCalendarException, parsePlanningKind, parsePlanningItem, parsePeriodStatus, parsePlanningActivationKind, parseGroup, parseGroupEdit, parseCurriculum, parseAssignment, parseJointSession, parseAvailabilityKind, parseTeacherWindow, parseTeacherException, parseCurriculumBlocks, parseSpace, parseSpaceEdit, parseEquipmentQuantity, parseSpaceWindow, parseReservation, parseSpaceRule, parseGroupNeed, parseSpaceAssignment, parseLock, parseSchedulingJob, parseEmpty, parseVersionName, parseRevision, parseScheduleEdits, parsePublishedFilters, parseImportKind, parseImportBody, parseReportFormat, type ReportFormat, parsePortalShare } from "../structure/input";
 import { reportToCsv } from "../reports/csv";
 import { reportToXlsx, templateToXlsx } from "../reports/xlsx";
 import { reportToPdf } from "../reports/pdf";
@@ -203,6 +204,11 @@ export function createAuthRuntime(env = process.env, request: typeof fetch = fet
         setCurriculumEntry(authClient, sessionDigest(secret), t, input, key),
       curriculumActive: (secret: string, t: string, entry: string, active: boolean, key: string) =>
         setCurriculumActive(authClient, sessionDigest(secret), t, entry, active, key),
+      portalShares: (secret: string, t: string, campus: string, period: string) => readPortalShares(authClient, sessionDigest(secret), t, campus, period),
+      portalCreate: (secret: string, t: string, campus: string, period: string, input: ReturnType<typeof parsePortalShare>, secretDigest: string, key: string) =>
+        createPortalShare(authClient, sessionDigest(secret), t, campus, period, input, secretDigest, key),
+      portalRevoke: (secret: string, t: string, campus: string, share: string, key: string) => revokePortalShare(authClient, sessionDigest(secret), t, campus, share, key),
+      publicSchedule: (secretDigest: string) => readPublicSchedule(authClient, secretDigest),
       occupancy: (secret: string, t: string, campus: string, period: string) => readSpaceOccupancy(authClient, sessionDigest(secret), t, campus, period),
       importPreview: (secret: string, t: string, kind: "subject" | "teacher", rows: ImportRow[], key: string) => previewImportBatch(authClient, sessionDigest(secret), t, kind, rows, key),
       importConfirm: (secret: string, t: string, batch: string, key: string) => confirmImportBatch(authClient, sessionDigest(secret), t, batch, key),
@@ -1046,6 +1052,46 @@ export class InstitutionStructureController {
     res.setHeader("Content-Disposition", `attachment; filename="${base}.${format}"`);
     res.setHeader("X-Content-Type-Options", "nosniff");
     return new StreamableFile(kind.build(report));
+  }
+
+  // F10: read-only portal through secret links (RF-07.03). The administration needs `portal:manage`; the public read is authorized by the secret alone.
+  @Get("institutions/:tenantId/portal/campuses/:campusId/periods/:periodId/shares")
+  @Header("Cache-Control", "private, no-store")
+  listPortalShares(@Headers("cookie") cookie: string | undefined, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown) {
+    return this.read(cookie, { tenantId, campusId, periodId }, "shares", (secret, id) => this.auth.structure.portalShares(secret, id.tenantId, id.campusId, id.periodId));
+  }
+
+  /** The link is shown once: only its digest is stored. A replayed request returns the share without a link. */
+  @Post("institutions/:tenantId/portal/campuses/:campusId/periods/:periodId/shares")
+  @Header("Cache-Control", "private, no-store")
+  createPortalLink(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("periodId") periodId: unknown, @Body() body: unknown) {
+    return this.mutate("share", { cookie, origin, site, key }, { tenantId, campusId, periodId }, body, parsePortalShare, async (secret, id, input, k) => {
+      const token = randomBytes(32).toString("base64url");
+      const result = await this.auth.structure.portalCreate(secret, id.tenantId, id.campusId, id.periodId, input, createHash("sha256").update(token).digest("hex"), k);
+      if (result?.outcome !== "ok") return result;
+      return { outcome: "ok", share: { ...(result.share as Record<string, unknown>), link: result.created ? { token, path: `/portal/${token}` } : null } };
+    });
+  }
+
+  @Post("institutions/:tenantId/portal/campuses/:campusId/shares/:shareId/revocation")
+  @Header("Cache-Control", "private, no-store")
+  revokePortalLink(@Headers("cookie") cookie: string | undefined, @Headers("origin") origin: string | undefined, @Headers("sec-fetch-site") site: string | undefined, @Headers("idempotency-key") key: unknown, @Param("tenantId") tenantId: unknown, @Param("campusId") campusId: unknown, @Param("shareId") shareId: unknown, @Body() body: unknown) {
+    return this.mutate("share", { cookie, origin, site, key }, { tenantId, campusId, shareId }, body, (value) => { record(value, []); return {}; },
+      (secret, id, _input, k) => this.auth.structure.portalRevoke(secret, id.tenantId, id.campusId, id.shareId, k));
+  }
+
+  /** Public, read-only, no session: the secret is the only authority. Every failure is the same 404. */
+  @Get("public/schedules/:token")
+  @Header("Cache-Control", "no-store")
+  @Header("Referrer-Policy", "no-referrer")
+  @Header("X-Robots-Tag", "noindex, nofollow")
+  @Header("X-Content-Type-Options", "nosniff")
+  async readPublicPortal(@Param("token") token: unknown) {
+    if (typeof token !== "string" || !SECRET.test(token)) throw new NotFoundException();
+    const result = await this.auth.structure.publicSchedule(createHash("sha256").update(token).digest("hex")).catch(() => { throw new ServiceUnavailableException(); });
+    if (result?.outcome === "ok") return { schedule: result.schedule };
+    if (result?.outcome === "not_found") throw new NotFoundException();
+    throw new ServiceUnavailableException();
   }
 
   @Get("institutions/:tenantId/spaces/campuses/:campusId")

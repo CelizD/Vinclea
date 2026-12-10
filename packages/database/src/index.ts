@@ -571,3 +571,24 @@ export async function readSpaceOccupancy(client: PrismaClient, digest: string, t
   const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; occupancy?: Prisma.JsonValue } }>>`SELECT public.read_space_occupancy(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
   return result[0]?.result;
 }
+
+// F10: secret read-only portal links (the API passes only the SHA-256 digest of the secret).
+export async function createPortalShare(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string, input: { kind: "group" | "teacher"; targetId: string; showTeacher: boolean; showSpace: boolean; days: number }, secretDigest: string, requestKey: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; share?: Prisma.JsonValue; created?: boolean } }>>`SELECT public.create_portal_share(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid, ${input.kind}, ${input.targetId}::uuid, ${input.showTeacher}::boolean, ${input.showSpace}::boolean, ${input.days}::integer, ${secretDigest}, ${requestKey}) AS result`;
+  return result[0]?.result;
+}
+
+export async function revokePortalShare(client: PrismaClient, digest: string, tenantId: string, campusId: string, shareId: string, requestKey: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; share?: Prisma.JsonValue } }>>`SELECT public.revoke_portal_share(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${shareId}::uuid, ${requestKey}) AS result`;
+  return result[0]?.result;
+}
+
+export async function readPortalShares(client: PrismaClient, digest: string, tenantId: string, campusId: string, periodId: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; shares?: Prisma.JsonValue } }>>`SELECT public.read_portal_shares(${digest}, ${tenantId}::uuid, ${campusId}::uuid, ${periodId}::uuid) AS result`;
+  return result[0]?.result;
+}
+
+export async function readPublicSchedule(client: PrismaClient, secretDigest: string) {
+  const result = await client.$queryRaw<Array<{ result: { outcome: StructureOutcome; schedule?: Prisma.JsonValue } }>>`SELECT public.read_public_schedule(${secretDigest}) AS result`;
+  return result[0]?.result;
+}

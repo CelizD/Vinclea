@@ -592,7 +592,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"portal:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -610,7 +610,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -1216,6 +1216,72 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal((await (await exportOf("space-occupancy", "", elevatedCookie, 2, fixture(998))).json()).occupancy, null);
         assert.equal((await exportOf("space-occupancy/export", "?format=csv", elevatedCookie, 2, fixture(998))).status, 404);
       }
+      // F10: read-only portal through secret links; the public read is authorized by the secret alone and shows the published version, minimized.
+      {
+        const sharesPath = `/portal/campuses/${fixture(4)}/periods/${periodC.id}/shares`;
+        const portal = (suffix, body, key, opts) => send(`/portal/campuses/${fixture(4)}${suffix}`, body, key, opts);
+        const groupBody = { kind: "group", targetId: groupZ.id, showTeacher: false, showSpace: true, days: 30 };
+        const createLink = (body, key, opts) => send(sharesPath, body, key, opts);
+        for (const bad of [{}, { ...groupBody, kind: "room" }, { ...groupBody, days: 0 }, { ...groupBody, days: 181 }, { ...groupBody, days: 1.5 }, { ...groupBody, showTeacher: "yes" }, { ...groupBody, targetId: "x" }, { ...groupBody, extra: 1 }]) {
+          assert.equal((await createLink(bad, "f10-bad")).status, 422);
+        }
+        assert.equal((await createLink(groupBody, "f10-a", { session: "" })).status, 401);
+        assert.equal((await createLink(groupBody, "f10-a", { origin: "https://evil.invalid" })).status, 403);
+        assert.equal((await createLink(groupBody, "f10-a", { tenant: 3 })).status, 403);
+        assert.equal((await createLink({ ...groupBody, targetId: fixture(999) }, "f10-nf")).status, 404);
+        const created = await createLink(groupBody, "f10-g1");
+        assert.equal(created.status, 201);
+        const groupLink = await created.json();
+        assert.match(groupLink.link.token, /^[A-Za-z0-9_-]{43}$/);
+        assert.equal(groupLink.link.path, `/portal/${groupLink.link.token}`);
+        const replay = await (await createLink(groupBody, "f10-g1")).json();
+        assert.equal(replay.id, groupLink.id);
+        assert.equal(replay.link, null);
+        assert.equal((await createLink({ ...groupBody, showTeacher: true }, "f10-g1")).status, 409);
+        const publicOf = (token, headers = {}) => fetch(`${base}/api/v1/public/schedules/${token}`, { headers });
+        const opened = await publicOf(groupLink.link.token);
+        assert.equal(opened.status, 200);
+        for (const [name, value] of [["cache-control", "no-store"], ["referrer-policy", "no-referrer"], ["x-robots-tag", "noindex, nofollow"], ["x-content-type-options", "nosniff"]]) assert.equal(opened.headers.get(name), value);
+        const portalText = await opened.text();
+        const portalDoc = JSON.parse(portalText).schedule;
+        assert.equal(portalDoc.kind, "group");
+        assert.equal(portalDoc.title, "Z1");
+        assert.equal(portalDoc.sessions.length, sessionsC);
+        assert.ok(portalDoc.sessions.every((item) => item.subject && item.space && !("teacher" in item) && !("groups" in item)));
+        assert.ok(!portalText.includes(teacherA.id) && !portalText.includes(groupZ.id) && !portalText.includes(fixture(2)) && !/email|digest|tenant/i.test(portalText));
+        // Teacher links show the groups and, by default here, neither the space nor other teachers.
+        const teacherLink = await (await createLink({ kind: "teacher", targetId: teacherA.id, showTeacher: false, showSpace: false, days: 10 }, "f10-t1")).json();
+        const teacherDoc = (await (await publicOf(teacherLink.link.token)).json()).schedule;
+        assert.equal(teacherDoc.kind, "teacher");
+        assert.equal(teacherDoc.sessions.length, sessionsC);
+        assert.ok(teacherDoc.sessions.every((item) => JSON.stringify(item.groups) === JSON.stringify(["Z1"]) && !("space" in item)));
+        // Every failure of the public read is the same 404; it needs no session and ignores cookies and origin.
+        for (const bad of ["short", "A".repeat(43), "A".repeat(44), "..%2F..%2Fme", "%20".repeat(15), groupLink.id]) assert.equal((await publicOf(bad)).status, 404, bad);
+        assert.equal((await publicOf(groupLink.link.token, { cookie: "vinclea_session=garbage" })).status, 200);
+        // The list never shows secrets; creating and revoking need the permission, the campus and a trusted origin.
+        const list = await get(`/institutions/${fixture(2)}${sharesPath}`);
+        assert.equal(list.status, 200);
+        const listed = await list.json();
+        assert.equal(listed.shares.length, 2);
+        assert.ok(listed.shares.every((item) => item.status === "active") && !/token|digest|secret/i.test(JSON.stringify(listed)));
+        assert.ok(listed.shares.some((item) => item.kind === "group" && item.label === "Z1"));
+        assert.equal((await get(`/institutions/${fixture(2)}${sharesPath}`, "")).status, 401);
+        assert.equal((await get(`/institutions/${fixture(3)}${sharesPath}`)).status, 403);
+        const revokePath = `/shares/${groupLink.id}/revocation`;
+        assert.equal((await portal(revokePath, { x: 1 }, "f10-r1")).status, 422);
+        assert.equal((await portal(revokePath, {}, "f10-r1", { origin: "https://evil.invalid" })).status, 403);
+        assert.equal((await portal(revokePath, {}, "f10-r1", { session: "" })).status, 401);
+        assert.equal((await portal(`/shares/${fixture(999)}/revocation`, {}, "f10-r2")).status, 404);
+        assert.equal((await publicOf(groupLink.link.token)).status, 200);
+        const revoked = await portal(revokePath, {}, "f10-r3");
+        assert.equal(revoked.status, 201);
+        assert.equal((await revoked.json()).status, "revoked");
+        assert.equal((await portal(revokePath, {}, "f10-r3")).status, 201);
+        assert.equal((await portal(revokePath, {}, "f10-r4")).status, 409);
+        assert.equal((await publicOf(groupLink.link.token)).status, 404);
+        assert.equal((await publicOf(teacherLink.link.token)).status, 200);
+        assert.deepEqual((await (await get(`/institutions/${fixture(2)}${sharesPath}`)).json()).shares.map((item) => item.status).sort(), ["active", "revoked"]);
+      }
       // A change creates a new draft (fork); publishing it supersedes the previous publication; the two can be compared.
       const forkCreated = await sendV(`versions/${draft.id}/forks`, { name: "Ajuste" }, "f8-f1");
       assert.equal(forkCreated.status, 201);
@@ -1389,7 +1455,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

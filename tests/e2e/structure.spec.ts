@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, canPortal: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -893,4 +893,85 @@ test("published schedule and space occupancy offer exports of the same authorize
   await expect(page.getByRole("navigation", { name: "Secciones de configuración" })).toBeHidden();
   await expect(links).toBeHidden();
   await expect(page.getByRole("list", { name: "Horario publicado" })).toBeVisible();
+});
+
+test("portal links: created once with explicit options, listed without secrets and revoked", async ({ page }) => {
+  const periodId = id(230), groupId = id(231), teacherId = id(232), shareId = id(233);
+  let shares = [{ id: id(234), kind: "group", label: "1A", showTeacher: false, showSpace: true, createdAt: "2027-01-01T10:00:00Z", expiresAt: "2027-04-01T10:00:00Z", status: "active" }];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }], teachers: [{ id: teacherId, code: "D1", name: "Ana", active: true }] } });
+    if (request.path.endsWith("/groups")) return json(route, 200, { groups: [{ id: groupId, periodId, code: "1A", active: true }, { id: id(235), periodId: id(999), code: "OTRO", active: true }] });
+    if (request.path.endsWith("/shares") && request.method === "GET") return json(route, 200, { shares });
+    if (request.path.endsWith("/shares") && request.method === "POST") {
+      const body = request.body as { kind: string };
+      if (body.kind === "teacher") return json(route, 409, {});
+      shares = [{ id: shareId, kind: "group", label: "1A", showTeacher: true, showSpace: true, createdAt: "2027-01-02T10:00:00Z", expiresAt: "2027-02-01T10:00:00Z", status: "active" }, ...shares];
+      return json(route, 201, { id: shareId, link: { token: "T".repeat(43), path: `/portal/${"T".repeat(43)}` } });
+    }
+    if (request.path.endsWith("/revocation")) { shares = shares.map((item) => ({ ...item, status: "revoked" })); return json(route, 201, { id: shareId, status: "revoked" }); }
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/portal");
+  await expect(page.getByRole("list", { name: "Enlaces" })).toContainText("Grupo 1A · vigente");
+  const target = page.getByRole("form", { name: "Crear enlace" }).locator("label").nth(1).locator("select");
+  await expect(target).toContainText("1A");
+  await expect(target).not.toContainText("OTRO");
+  await expect(page.getByRole("button", { name: "Crear enlace" })).toBeEnabled();
+  await page.getByLabel("Vigencia (días, 1–180)").fill("0");
+  await expect(page.getByRole("button", { name: "Crear enlace" })).toBeDisabled();
+  await page.getByLabel("Vigencia (días, 1–180)").fill("30");
+  await page.getByLabel("Mostrar el nombre del docente").check();
+  await page.getByRole("button", { name: "Crear enlace" }).click();
+  await expect(page.getByLabel("Enlace del portal")).toContainText(`/portal/${"T".repeat(43)}`);
+  await expect(page.getByText("no se volverá a mostrar")).toBeVisible();
+  const create = calls.find((call) => call.method === "POST" && call.path.endsWith("/shares"));
+  expect(create?.path).toBe(`institutions/${id(1)}/portal/campuses/${id(2)}/periods/${periodId}/shares`);
+  expect(create?.body).toEqual({ kind: "group", targetId: groupId, showTeacher: true, showSpace: true, days: 30 });
+  expect(create?.key).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(page.getByRole("list", { name: "Enlaces" })).toContainText("con docente");
+  // The limit is explained; the list never shows a secret.
+  await page.getByLabel("Tipo").selectOption("teacher");
+  await page.getByRole("button", { name: "Crear enlace" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("Ya hay 10 enlaces vigentes");
+  expect(await page.getByRole("list", { name: "Enlaces" }).innerText()).not.toMatch(/TTTT/);
+  await page.getByRole("button", { name: "Revocar enlace de 1A" }).first().click();
+  await expect.poll(() => calls.some((call) => call.path.endsWith(`/shares/${shareId}/revocation`))).toBe(true);
+  await expect(page.getByRole("list", { name: "Enlaces" })).toContainText("revocado");
+});
+
+test("the public portal is read-only, minimized, readable on a phone and gives one answer for every bad link", async ({ page }) => {
+  const token = "A".repeat(43);
+  const schedule = { kind: "group", title: "1A", institution: "Colegio Uno", campus: "Campus Principal", period: "Semestre A", published: true, publishedAt: "2027-01-01T11:00:00Z", expiresAt: "2027-04-01T00:00:00Z",
+    sessions: [{ weekday: 1, start: 420, end: 470, subject: "Matemáticas", space: "Aula 1" }, { weekday: 1, start: 470, end: 520, subject: "Español", space: "Aula 1", teacher: "Ana" }, { weekday: 3, start: 420, end: 470, subject: "Historia" }] };
+  let answer = 200;
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === `public/schedules/${token}`) return answer === 200 ? json(route, 200, { schedule }) : json(route, answer, {});
+    return json(route, 404, {});
+  });
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`/portal/${token}`);
+  await expect(page.getByRole("heading", { name: "Horario del grupo 1A" })).toBeVisible();
+  await expect(page.getByText("Colegio Uno · Campus Principal · Semestre A")).toBeVisible();
+  const monday = page.getByRole("region", { name: "Lunes" });
+  await expect(monday).toContainText("07:00–07:50");
+  await expect(monday).toContainText("Matemáticas");
+  await expect(monday).toContainText("Espacio: Aula 1");
+  await expect(monday).toContainText("Docente: Ana");
+  await expect(page.getByRole("region", { name: "Miércoles" })).toContainText("Historia");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  expect(await page.locator('meta[name="robots"]').getAttribute("content")).toContain("noindex");
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.locator("form, input, textarea")).toHaveCount(0);
+  expect(calls.every((call) => call.method === "GET")).toBe(true);
+  expect(calls).toHaveLength(1);
+  // Unknown, expired and revoked links look the same; a server failure is a different, retryable message.
+  answer = 404;
+  await page.reload();
+  await expect(page.locator("p[role=alert]")).toContainText("Este enlace no es válido, ya venció o fue revocado");
+  answer = 503;
+  await page.reload();
+  await expect(page.locator("p[role=alert]")).toContainText("no está disponible por ahora");
+  await page.goto(`/portal/${"short"}`);
+  await expect(page.locator("p[role=alert]")).toContainText("Este enlace no es válido");
 });

@@ -50,7 +50,7 @@ export function structureFailureMessage(status: number): string {
 }
 
 export type ScopeCampus = { id: string; code: string; name: string };
-export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; canSpaces: boolean; canSchedule: boolean; canPublish: boolean; canViewSchedule: boolean; campuses: ScopeCampus[] };
+export type ScopeInstitution = { id: string; name: string; timezone: string; canManageCatalog: boolean; canCreateCampus: boolean; canAudit: boolean; canPlan: boolean; canSpaces: boolean; canSchedule: boolean; canPublish: boolean; canViewSchedule: boolean; canPortal: boolean; campuses: ScopeCampus[] };
 
 /** Loads a resource and exposes a reload; the failure status is kept for the notice. */
 export function useResource<T>(path: string | null) {
