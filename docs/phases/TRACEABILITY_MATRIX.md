@@ -182,3 +182,11 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | Onboarding | `docs/launch/CUSTOMER_ONBOARDING.md` | Borrador |
 | Decisiones comerciales/legales | `docs/launch/COMMERCIAL_PENDING_DECISIONS.md` | Registradas; ninguna tomada |
 | Lanzamiento comercial real | — | Bloqueado (F14 real, hosting, precios, pasarela, legal) |
+
+## Avance RF-10.05 (exportación de datos; ver RF_10_05_EXPORT_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| RF-10.05 exportación al terminar el servicio | `export_institution_data`, `POST /institutions/:tenantId/export`, `/configuracion/exportacion`; `institution-export.sql`, bloque HTTP y e2e | Implementado (candidato): JSON único, autorizado, aislado y auditado |
+| Disponible con suscripción suspendida/cancelada | caso cancelado en `institution-export.sql` | Implementado (candidato) |
+| Política de retención, formato definitivo, cifrado, exportación asistida por plataforma | — | Diferido (decisión del propietario pendiente) |

@@ -1107,6 +1107,18 @@ paths:
       responses:
         "200": { description: "OK" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /institutions/{tenantId}/export:
+    post:
+      operationId: exportInstitutionData
+      summary: "CANDIDATE (RF-10.05). The institution's own data as one JSON document (format vinclea.institution-export, version 1); needs institution:export."
+      description: "Audited (operation institution.export; counts only, never the data). Works while the subscription is suspended or cancelled. Includes structure, academic catalog and planning, and schedule versions; excludes identities and e-mail addresses, sessions, invitations, portal link digests, subscription and payment records, imports, scheduling snapshots/jobs and the audit trail. Contains teacher names (personal data). Replaying an Idempotency-Key re-reads the data and does not duplicate the audit entry. Retention policy and other formats are pending."
+      parameters: [ { $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false } } } }
+      responses:
+        "201": { description: "Created. Content-Disposition: attachment; filename=vinclea-institution-export.json" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/InvalidInput" }
 components:
   securitySchemes:
     BrowserSession:

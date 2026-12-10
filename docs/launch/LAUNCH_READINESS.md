@@ -5,7 +5,7 @@
 2. Hosting/proveedor decidido, entorno desplegado y runbooks ensayados (`docs/runbooks/`). `[PENDIENTE]`
 3. RPO/RTO y SLA aprobados. `[PENDIENTE]`
 4. Precios, planes públicos, impuestos, pasarela de pagos y facturación fiscal (CFDI) decididos e integrados (F11 deja la integración con proveedor diferida). `[PENDIENTE]`
-5. Términos de servicio, aviso de privacidad, contrato de tratamiento de datos y política de retención/exportación aprobados; exportación completa implementada. `[PENDIENTE]`
+5. Términos de servicio, aviso de privacidad, contrato de tratamiento de datos y política de retención/exportación aprobados (la exportación JSON existe como candidato: `RF_10_05_EXPORT_PLAN.md`). `[PENDIENTE]`
 6. Soporte operativo definido (`SUPPORT_MODEL.md`). `[PENDIENTE]`
 7. Aprobación expresa del propietario. `[PENDIENTE]`
 
