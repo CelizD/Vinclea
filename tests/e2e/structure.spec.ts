@@ -6,7 +6,7 @@ const successBox = (page: Page) => page.locator('[data-slot="alert"][role="statu
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const scope = {
-  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, canPortal: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
+  institutions: [{ id: id(1), name: "Colegio Uno", timezone: "America/Tijuana", canManageCatalog: true, canCreateCampus: true, canAudit: true, canPlan: true, canSpaces: true, canSchedule: true, canPublish: true, canViewSchedule: true, canPortal: true, canSubscription: true, campuses: [{ id: id(2), code: "MAIN", name: "Campus Principal" }] }],
 };
 const emptyStructure = { campus: { id: id(2), code: "MAIN", name: "Campus Principal" }, buildings: [], units: [], shifts: [], exceptions: [] };
 
@@ -974,4 +974,37 @@ test("the public portal is read-only, minimized, readable on a phone and gives o
   await expect(page.locator("p[role=alert]")).toContainText("no está disponible por ahora");
   await page.goto(`/portal/${"short"}`);
   await expect(page.locator("p[role=alert]")).toContainText("Este enlace no es válido");
+});
+
+test("the institution sees its own subscription and is told plainly when changes are blocked", async ({ page }) => {
+  let view: unknown = { subscription: { status: "active", planKey: "piloto", planName: "Plan Piloto", planVersion: 2, periodStart: "2027-01-01", periodEnd: "2027-02-01", graceUntil: null, canChangeData: true, entitlements: [{ key: "campuses", limit: 3 }, { key: "spaces", limit: null }] } };
+  await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path === `institutions/${id(1)}/subscription`) return json(route, 200, view);
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/suscripcion");
+  await expect(page.getByText(/Plan Plan Piloto/)).toBeVisible();
+  await expect(page.getByText("Activa", { exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Derechos del plan" })).toContainText("campuses: hasta 3");
+  await expect(page.getByRole("list", { name: "Derechos del plan" })).toContainText("spaces: sin tope");
+  await expect(page.locator("p[role=alert]")).toHaveCount(0);
+  await expect(page.getByText(/provider|pago|importe/i)).toHaveCount(0);
+  (view as { subscription: { status: string; canChangeData: boolean } }).subscription.status = "suspended";
+  (view as { subscription: { canChangeData: boolean } }).subscription.canChangeData = false;
+  await page.reload();
+  await expect(page.locator("p[role=alert]")).toContainText("puedes consultar tus datos, pero no modificarlos");
+  await expect(page.locator("p[role=alert]")).toContainText("no se han borrado");
+  view = { subscription: null };
+  await page.reload();
+  await expect(page.getByText("aún no tiene una suscripción asignada")).toBeVisible();
+});
+
+test("a member without subscription permission is shown nothing about the plan", async ({ page }) => {
+  await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, { institutions: [{ ...scope.institutions[0], canSubscription: false }] });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/suscripcion");
+  await expect(page.getByText("no tiene permiso para ver la suscripción")).toBeVisible();
 });

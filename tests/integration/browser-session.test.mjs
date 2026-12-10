@@ -378,7 +378,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await subscribe(assignment, "sub-2")).status, 409);
       const listed = await platform("subscriptions", elevatedCookie);
       assert.equal(listed.status, 200);
-      assert.deepEqual((await listed.json()).items, [subscription]);
+      assert.deepEqual((await listed.json()).items, [{ ...subscription, graceUntil: null, accepted: false }]);
       assert.equal((await platform("subscriptions", ordinaryCookie)).status, 401);
       // Concurrency: the same key twice replays one result; distinct keys create exactly one current subscription.
       await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
@@ -392,7 +392,64 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       const racing = await Promise.all(Array.from({ length: 6 }, (_, index) => subscribe(assignment, "race-" + index)));
       assert.deepEqual(racing.map((response) => response.status).sort(), [201, 409, 409, 409, 409, 409]);
       assert.equal(Number((await fixtureAdmin.$queryRaw`SELECT count(*) AS n FROM public.subscriptions`)[0].n), 1);
+      // F11: explicit transitions, provider-neutral payments, lapse evaluation and history.
+      {
+        const current = (await (await platform("subscriptions", elevatedCookie)).json()).items[0];
+        const post = (path, body, key, session = elevatedCookie, origin = trustedOrigin) => fetch(base + "/api/v1/platform/" + path, {
+          method: "POST", headers: { cookie: session, origin, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body) });
+        const move = (action, key, extra = {}, session, origin) => post(`subscriptions/${current.id}/transitions`, { action, reason: "prueba http", graceEnd: null, planVersionId: null, ...extra }, key, session, origin);
+        const pay = (body, session, origin) => post(`subscriptions/${current.id}/payments`, body, undefined, session, origin);
+        assert.equal((await move("accept", "bt-1", {}, ordinaryCookie)).status, 401);
+        assert.equal((await move("accept", "bt-1", {}, elevatedCookie, "https://evil.invalid")).status, 403);
+        assert.equal((await move("accept", undefined)).status, 422);
+        assert.equal((await move("explode", "bt-2")).status, 422);
+        assert.equal((await move("start_grace", "bt-3")).status, 422);
+        assert.equal((await move("suspend", "bt-4", { graceEnd: "2027-01-01" })).status, 422);
+        assert.equal((await post(`subscriptions/${fixture(999)}/transitions`, { action: "suspend", reason: "x", graceEnd: null, planVersionId: null }, "bt-5")).status, 404);
+        assert.equal((await post(`subscriptions/not-a-uuid/transitions`, { action: "suspend", reason: "x", graceEnd: null, planVersionId: null }, "bt-6")).status, 422);
+        assert.equal((await move("activate", "bt-7")).status, 409);
+        const accepted = await move("accept", "bt-8");
+        assert.equal(accepted.status, 201);
+        assert.equal((await accepted.json()).subscription.accepted, true);
+        assert.equal((await move("accept", "bt-8")).status, 201);
+        assert.equal((await move("accept", "bt-9")).status, 409);
+        const activated = await (await move("activate", "bt-10")).json();
+        assert.equal(activated.subscription.status, "active");
+        // Payments: the same provider event twice is one payment; a changed repeat is a conflict; no card data fields are accepted.
+        const event = { provider: "manual", eventId: "http-paid-1", kind: "paid", amountMinor: 150000, currency: "MXN", occurredAt: new Date(Date.now() - 3600_000).toISOString(), coversTo: "2027-03-01" };
+        assert.equal((await pay(event, ordinaryCookie)).status, 401);
+        assert.equal((await pay({ ...event, cardNumber: "4111111111111111" })).status, 422);
+        assert.equal((await pay({ ...event, currency: "mxn" })).status, 422);
+        assert.equal((await pay({ ...event, amountMinor: 1.5 })).status, 422);
+        assert.equal((await pay({ ...event, coversTo: null })).status, 422);
+        const first = await pay(event);
+        assert.equal(first.status, 201);
+        assert.equal((await first.json()).duplicate, false);
+        const again = await (await pay(event)).json();
+        assert.equal(again.duplicate, true);
+        assert.equal((await pay({ ...event, amountMinor: 1 })).status, 409);
+        assert.equal(Number((await fixtureAdmin.$queryRaw`SELECT count(*) AS n FROM public.subscription_payments`)[0].n), 1);
+        // Lapse evaluation is dated and can never look into the future.
+        assert.equal((await post("subscriptions/lapse", { asOf: "2199-01-01" }, "bl-1")).status, 422);
+        const lapse = await post("subscriptions/lapse", { asOf: new Date().toISOString().slice(0, 10) }, "bl-2");
+        assert.equal(lapse.status, 201);
+        assert.equal((await lapse.json()).result.suspended, 0);
+        // History is for platform readers and carries no idempotency keys.
+        const history = await platform(`subscriptions/${current.id}/history`, elevatedCookie);
+        assert.equal(history.status, 200);
+        const body = await history.json();
+        assert.ok(body.events.length >= 3 && body.payments.length === 1);
+        assert.doesNotMatch(JSON.stringify(body), /idempot|digest/i);
+        assert.equal((await platform(`subscriptions/${current.id}/history`, ordinaryCookie)).status, 401);
+        assert.equal((await platform(`subscriptions/${fixture(999)}/history`, elevatedCookie)).status, 404);
+      }
     } finally {
+      for (const [table, trigger] of [["subscription_events", "subscription_events_append_only"], ["subscription_payments", "subscription_payments_append_only"]]) {
+        await fixtureAdmin.$executeRawUnsafe(`ALTER TABLE public.${table} DISABLE TRIGGER ${trigger}`);
+        await fixtureAdmin.$executeRawUnsafe(`DELETE FROM public.${table}`);
+        await fixtureAdmin.$executeRawUnsafe(`ALTER TABLE public.${table} ENABLE TRIGGER ${trigger}`);
+      }
+      await fixtureAdmin.$executeRaw`DELETE FROM public.subscription_operations`;
       await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_creations`;
       await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions`;
       await fixtureAdmin.$executeRaw`DELETE FROM public.platform_subscription_managers WHERE user_id = ${fixture(1)}::uuid`;
@@ -592,7 +649,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     SELECT p.key FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id
     JOIN public.roles r ON r.tenant_id=rp.tenant_id AND r.id=rp.role_id
     WHERE r.tenant_id=${created.institution.id}::uuid AND r.key='institution-admin' ORDER BY p.key`,
-    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"portal:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"}]);
+    [{key:"academic-catalog:manage"},{key:"academic-planning:manage"},{key:"campus:manage"},{key:"portal:manage"},{key:"schedule:view"},{key:"scheduling:manage"},{key:"scheduling:publish"},{key:"spaces:manage"},{key:"structure:audit"},{key:"structure:manage"},{key:"subscription:view"}]);
   await fixtureAdmin.$executeRaw`INSERT INTO public.platform_onboarding_managers (user_id) VALUES (${fixture(1)}::uuid)`;
   assert.equal((await manage(currentInvitation,"reissue","after-accept")).status,409);
   assert.equal((await manage(currentInvitation,"revoke","after-accept")).status,409);
@@ -610,7 +667,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "A", name: "Edificio A" }, "s-1")).status, 403);
     await fixtureAdmin.$executeRaw`
       INSERT INTO public.role_permissions (tenant_id, role_id, permission_id)
-      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage')`;
+      SELECT ${fixture(2)}::uuid, ${fixture(8)}::uuid, id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view')`;
     try {
       const campusPath = "/campuses/" + fixture(4);
       assert.equal((await send(campusPath + "/buildings", { code: "A", name: "Edificio A" }, "s-1", { session: "" })).status, 401);
@@ -1282,6 +1339,40 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal((await publicOf(teacherLink.link.token)).status, 200);
         assert.deepEqual((await (await get(`/institutions/${fixture(2)}${sharesPath}`)).json()).shares.map((item) => item.status).sort(), ["active", "revoked"]);
       }
+      // F11: the institution sees its own subscription; a suspended institution keeps reading but cannot change data (BR-17).
+      {
+        const ownPlan = fixture(901), ownSub = fixture(902);
+        await fixtureAdmin.$executeRaw`INSERT INTO public.plan_versions (id, key, name, version) VALUES (${ownPlan}::uuid, 'own-plan', 'Propio', 1)`;
+        await fixtureAdmin.$executeRaw`INSERT INTO public.plan_entitlements (plan_version_id, key, "limit") VALUES (${ownPlan}::uuid, 'campuses', 3)`;
+        const own = (session = elevatedCookie, tenant = 2) => fetch(base + `/api/v1/institutions/${fixture(tenant)}/subscription`, { headers: { cookie: session } });
+        const building = (code, key) => send(`/campuses/${fixture(4)}/buildings`, { code, name: "Edificio " + code }, key);
+        try {
+          assert.deepEqual(await (await own()).json(), { subscription: null });
+          assert.equal((await own(ordinaryCookie)).status, 401);
+          assert.equal((await own("")).status, 401);
+          assert.equal((await own(elevatedCookie, 3)).status, 403);
+          await fixtureAdmin.$executeRaw`INSERT INTO public.subscriptions (id, tenant_id, plan_version_id, status, period_start, period_end, operationally_accepted_at)
+            VALUES (${ownSub}::uuid, ${fixture(2)}::uuid, ${ownPlan}::uuid, 'active', '2027-01-01', '2027-02-01', now())`;
+          const view = await (await own()).json();
+          assert.equal(view.subscription.status, "active");
+          assert.equal(view.subscription.planKey, "own-plan");
+          assert.equal(view.subscription.canChangeData, true);
+          assert.deepEqual(view.subscription.entitlements, [{ key: "campuses", limit: 3 }]);
+          assert.doesNotMatch(JSON.stringify(view), /provider|amount|payment|idempot|digest/i);
+          assert.equal((await building("F11A", "f11-1")).status, 201);
+          await fixtureAdmin.$executeRaw`UPDATE public.subscriptions SET status = 'suspended' WHERE id = ${ownSub}::uuid`;
+          assert.equal((await building("F11B", "f11-2")).status, 402);
+          assert.equal((await building("F11A", "f11-1")).status, 201);
+          assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 200);
+          assert.equal((await (await own()).json()).subscription.canChangeData, false);
+          await fixtureAdmin.$executeRaw`UPDATE public.subscriptions SET status = 'active' WHERE id = ${ownSub}::uuid`;
+          assert.equal((await building("F11B", "f11-2")).status, 201);
+        } finally {
+          await fixtureAdmin.$executeRaw`DELETE FROM public.subscriptions WHERE id = ${ownSub}::uuid`;
+          await fixtureAdmin.$executeRaw`DELETE FROM public.plan_entitlements WHERE plan_version_id = ${ownPlan}::uuid`;
+          await fixtureAdmin.$executeRaw`DELETE FROM public.plan_versions WHERE id = ${ownPlan}::uuid`;
+        }
+      }
       // A change creates a new draft (fork); publishing it supersedes the previous publication; the two can be compared.
       const forkCreated = await sendV(`versions/${draft.id}/forks`, { name: "Ajuste" }, "f8-f1");
       assert.equal(forkCreated.status, 201);
@@ -1455,7 +1546,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       // Without MFA the session is not enough for an MFA-required account.
       assert.equal((await send(campusPath + "/buildings", { code: "C", name: "Sin MFA" }, "s-18", { session: ordinaryCookie })).status, 401);
     } finally {
-      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage'))`;
+      await fixtureAdmin.$executeRaw`DELETE FROM public.role_permissions WHERE tenant_id = ${fixture(2)}::uuid AND role_id = ${fixture(8)}::uuid AND permission_id IN (SELECT id FROM public.permissions WHERE key IN ('structure:manage', 'academic-catalog:manage', 'campus:manage', 'structure:audit', 'academic-planning:manage', 'spaces:manage', 'scheduling:manage', 'scheduling:publish', 'schedule:view', 'portal:manage', 'subscription:view'))`;
     }
     assert.equal((await send("/campuses/" + fixture(4) + "/buildings", { code: "Z", name: "Revocado" }, "s-19")).status, 403);
     assert.equal((await fetch(base + `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 403);

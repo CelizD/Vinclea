@@ -1094,6 +1094,15 @@ paths:
       responses:
         "200": { description: "OK" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /institutions/{tenantId}/subscription:
+    get:
+      operationId: readOwnSubscription
+      summary: "CANDIDATE (F11, BR-17/BR-18). The institution's own plan, status and period; needs subscription:view. 200 { subscription } or { subscription: null }. Never returns payments, other institutions or secrets."
+      description: "canChangeData is false while the subscription is suspended or cancelled: ordinary mutations answer 402 (not_entitled) but reads, exports and idempotent replays keep working and nothing is deleted."
+      parameters: [ { $ref: "#/components/parameters/TenantId" } ]
+      responses:
+        "200": { description: "OK" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 components:
   securitySchemes:
     BrowserSession:

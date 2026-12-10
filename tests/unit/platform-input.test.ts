@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseIdempotencyKey, parseInstitutionId, parseNewPlanVersion, parseNewSubscription, parseAuditCursor,
-  parseOnboarding, parseInvitationAction, parsePage, parseStatusChange, PlatformInputError,
+  parseOnboarding, parseInvitationAction, parseSubscriptionTransition, parseSubscriptionPayment, parseLapse, parsePage, parseStatusChange, PlatformInputError,
 } from "../../apps/api/src/platform/input";
 
 describe("F03 platform input", () => {
@@ -102,5 +102,34 @@ describe("Invitation lifecycle input", () => {
     for (const body of [{ email: "another@example.test" }, [], null]) {
       expect(() => parseInvitationAction("reissue", body)).toThrow(PlatformInputError);
     }
+  });
+
+  it("F11 transitions need a reason and carry only the data their action needs", () => {
+    const base = { action: "suspend", reason: "Impago", graceEnd: null, planVersionId: null };
+    expect(parseSubscriptionTransition(base)).toEqual(base);
+    expect(parseSubscriptionTransition({ ...base, action: "start_grace", graceEnd: "2027-02-20" })).toMatchObject({ graceEnd: "2027-02-20" });
+    const plan = "11111111-1111-4111-8111-111111111111";
+    expect(parseSubscriptionTransition({ ...base, action: "change_plan", planVersionId: plan })).toMatchObject({ planVersionId: plan });
+    for (const bad of [{ ...base, action: "explode" }, { ...base, reason: " " }, { ...base, reason: "x".repeat(301) }, { ...base, reason: "a\nb" },
+      { ...base, action: "start_grace" }, { ...base, graceEnd: "2027-02-20" }, { ...base, action: "change_plan" }, { ...base, planVersionId: plan },
+      { ...base, action: "start_grace", graceEnd: "2027-02-30" }, { ...base, extra: 1 }, { action: "suspend", reason: "x" }, null, "x"])
+      expect(() => parseSubscriptionTransition(bad)).toThrow(PlatformInputError);
+  });
+
+  it("F11 payment events use integer minor units, an ISO currency and no card data", () => {
+    const paid = { provider: "manual", eventId: "ev-1", kind: "paid", amountMinor: 150000, currency: "MXN", occurredAt: "2027-02-03T10:00:00.000Z", coversTo: "2027-03-01" };
+    expect(parseSubscriptionPayment(paid)).toEqual(paid);
+    expect(parseSubscriptionPayment({ ...paid, kind: "failed", amountMinor: 0, coversTo: null })).toMatchObject({ kind: "failed", amountMinor: 0 });
+    expect(parseSubscriptionPayment({ ...paid, kind: "refunded", coversTo: null })).toMatchObject({ kind: "refunded" });
+    for (const bad of [{ ...paid, provider: "Manual" }, { ...paid, provider: "" }, { ...paid, eventId: "a\nb" }, { ...paid, eventId: "x".repeat(129) }, { ...paid, kind: "refund" },
+      { ...paid, amountMinor: 0 }, { ...paid, amountMinor: -1 }, { ...paid, amountMinor: 1.5 }, { ...paid, amountMinor: "100" }, { ...paid, amountMinor: 1e13 },
+      { ...paid, currency: "mxn" }, { ...paid, currency: "PESOS" }, { ...paid, occurredAt: "2027-02-03" }, { ...paid, occurredAt: "2027-13-03T10:00:00Z" },
+      { ...paid, coversTo: null }, { ...paid, kind: "failed", coversTo: "2027-03-01" }, { ...paid, cardNumber: "4111111111111111" }, null])
+      expect(() => parseSubscriptionPayment(bad)).toThrow(PlatformInputError);
+  });
+
+  it("F11 lapse evaluation takes one valid date", () => {
+    expect(parseLapse({ asOf: "2027-02-03" })).toEqual({ asOf: "2027-02-03" });
+    for (const bad of [{}, { asOf: "2027-02-30" }, { asOf: "x" }, { asOf: "2027-02-03", extra: 1 }, null]) expect(() => parseLapse(bad)).toThrow(PlatformInputError);
   });
 });

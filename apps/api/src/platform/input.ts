@@ -148,3 +148,42 @@ export function parseInvitationAction(action: unknown, body?: unknown): "reissue
   if (body !== undefined) record(body, []);
   return action;
 }
+
+const TRANSITIONS = ["start_trial", "accept", "activate", "mark_past_due", "start_grace", "suspend", "reactivate", "cancel", "change_plan"] as const;
+
+/** F11: an explicit lifecycle action with a reason; `graceEnd` only for start_grace and `planVersionId` only for change_plan. */
+export function parseSubscriptionTransition(value: unknown) {
+  const input = record(value, ["action", "reason", "graceEnd", "planVersionId"]);
+  const action = nonblank(input.action, "action");
+  if (!(TRANSITIONS as readonly string[]).includes(action)) fail("action");
+  const reason = boundedText(input.reason, "reason", 300);
+  const graceEnd = input.graceEnd === null ? null : isoDate(input.graceEnd, "graceEnd");
+  const planVersionId = input.planVersionId === null ? null : parseInstitutionId(input.planVersionId);
+  if ((action === "start_grace") !== (graceEnd !== null) || (action === "change_plan") !== (planVersionId !== null)) fail("body");
+  return { action, reason, graceEnd, planVersionId };
+}
+
+/** F11: provider-neutral payment event; amounts are integer minor units with an explicit ISO currency. No card data is accepted. */
+export function parseSubscriptionPayment(value: unknown) {
+  const input = record(value, ["provider", "eventId", "kind", "amountMinor", "currency", "occurredAt", "coversTo"]);
+  const provider = nonblank(input.provider, "provider");
+  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(provider)) fail("provider");
+  const eventId = boundedText(input.eventId, "eventId", 128);
+  const kind = nonblank(input.kind, "kind");
+  if (!["paid", "failed", "refunded"].includes(kind)) fail("kind");
+  const amountMinor = input.amountMinor;
+  if (typeof amountMinor !== "number" || !Number.isSafeInteger(amountMinor) || amountMinor < 0 || amountMinor > 1_000_000_000_000 || (kind !== "failed" && amountMinor < 1)) fail("amountMinor");
+  const currency = nonblank(input.currency, "currency");
+  if (!/^[A-Z]{3}$/.test(currency)) fail("currency");
+  const occurredAt = nonblank(input.occurredAt, "occurredAt");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(occurredAt) || Number.isNaN(Date.parse(occurredAt))) fail("occurredAt");
+  const coversTo = input.coversTo === null ? null : isoDate(input.coversTo, "coversTo");
+  if ((kind === "paid") !== (coversTo !== null)) fail("coversTo");
+  return { provider, eventId, kind, amountMinor, currency, occurredAt, coversTo };
+}
+
+/** F11: lapse evaluation is explicit and dated; it can never look into the future. */
+export function parseLapse(value: unknown) {
+  const input = record(value, ["asOf"]);
+  return { asOf: isoDate(input.asOf, "asOf") };
+}

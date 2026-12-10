@@ -155,3 +155,71 @@ test("the panel fits a mobile viewport", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Administración de plataforma" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("subscription management: explicit actions with a reason, a payment event applied once, lapse evaluation and history", async ({ page }) => {
+  let status = "past_due";
+  let payments: unknown[] = [];
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path.startsWith("tenants")) return json(route, 200, { items: [institution(ids.a, "Colegio Uno", "ACTIVE")], nextCursor: null });
+    if (request.path.startsWith("plans")) return json(route, 200, { items: [{ id: ids.plan, key: "piloto", name: "Piloto", version: 1, entitlements: [] }, { id: ids.a, key: "piloto", name: "Piloto", version: 2, entitlements: [] }], nextCursor: null });
+    if (request.path.endsWith("/history")) return json(route, 200, { events: [{ id: "e1", kind: "transition", action: "mark_past_due", from: "active", to: "past_due", detail: { reason: "Pago vencido" }, at: "2027-02-02T10:00:00Z" }], payments });
+    if (request.path.endsWith("/transitions")) { status = "grace"; return json(route, 201, { subscription: { id: ids.b, status } }); }
+    if (request.path.endsWith("/payments")) {
+      const duplicate = payments.length > 0;
+      payments = [{ id: "p1", provider: "manual", eventId: "ev-1", kind: "paid", amountMinor: 150000, currency: "MXN", coversTo: "2027-03-01", at: "2027-02-03T10:00:00Z" }];
+      return json(route, 201, { payment: { id: "p1" }, duplicate });
+    }
+    if (request.path === "subscriptions/lapse") return json(route, 201, { result: { asOf: "2027-02-03", pastDue: 2, suspended: 1 } });
+    return json(route, 200, { items: [{ id: ids.b, institutionId: ids.a, planVersionId: ids.plan, status, periodStart: "2027-01-01", periodEnd: "2027-02-01", graceUntil: null, accepted: true }], nextCursor: null });
+  });
+  await page.goto("/plataforma/suscripciones");
+  await page.getByRole("button", { name: "Gestionar Colegio Uno" }).click();
+  await expect(page.getByRole("list", { name: "Historial" })).toContainText("mark_past_due (active → past_due) — Pago vencido");
+  // Only actions that make sense for the status are offered, and each needs a reason.
+  const actions = page.getByRole("group", { name: "Acciones" });
+  await expect(actions.getByRole("button", { name: "Iniciar gracia" })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Activar" })).toHaveCount(0);
+  await actions.getByRole("button", { name: "Iniciar gracia" }).click();
+  await page.getByLabel("Motivo (queda en el historial)").fill("Acuerdo de pago");
+  await page.getByLabel("Fin de la gracia (máx. 60 días)").fill("2027-02-20");
+  await page.getByRole("button", { name: "Confirmar: Iniciar gracia" }).click();
+  await expect(page.getByText("Iniciar gracia: listo.")).toBeVisible();
+  const transition = calls.find((call) => call.path.endsWith("/transitions"));
+  expect(transition?.body).toEqual({ action: "start_grace", reason: "Acuerdo de pago", graceEnd: "2027-02-20", planVersionId: null });
+  expect(transition?.key).toMatch(/^[0-9a-f-]{36}$/);
+  // A payment event goes without card data; a repeat is reported as already applied.
+  const form = page.getByRole("form", { name: "Registrar evento de pago" });
+  await form.getByLabel("Identificador del evento").fill("ev-1");
+  await form.getByLabel("Importe").fill("1500");
+  await form.getByLabel("Fecha y hora del evento").fill("2027-02-03T10:00");
+  await form.getByLabel("Cubre hasta (solo pagos)").fill("2027-03-01");
+  await form.getByRole("button", { name: "Registrar evento" }).click();
+  await expect(page.getByText("Evento registrado.")).toBeVisible();
+  const payment = calls.find((call) => call.path.endsWith("/payments"))!.body as Record<string, unknown>;
+  expect(payment).toMatchObject({ provider: "manual", eventId: "ev-1", kind: "paid", amountMinor: 150000, currency: "MXN", coversTo: "2027-03-01" });
+  expect(Object.keys(payment).sort()).toEqual(["amountMinor", "coversTo", "currency", "eventId", "kind", "occurredAt", "provider"]);
+  await expect(page.getByRole("list", { name: "Pagos" })).toContainText("1500.00 MXN");
+  await form.getByLabel("Identificador del evento").fill("ev-1");
+  await form.getByLabel("Importe").fill("1500");
+  await form.getByLabel("Fecha y hora del evento").fill("2027-02-03T10:00");
+  await form.getByLabel("Cubre hasta (solo pagos)").fill("2027-03-01");
+  await form.getByRole("button", { name: "Registrar evento" }).click();
+  await expect(page.getByText("ya estaba registrado")).toBeVisible();
+  // Lapse evaluation is explicit.
+  await page.getByRole("button", { name: "Evaluar vencimientos de hoy" }).click();
+  await expect(page.getByText(/2 con adeudo, 1 suspendidas/)).toBeVisible();
+  expect(calls.find((call) => call.path === "subscriptions/lapse")?.body).toMatchObject({ asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+});
+
+test("a cancelled subscription offers no further action and a conflict is explained", async ({ page }) => {
+  await mockApi(page, (request, route) => {
+    if (request.path.startsWith("tenants")) return json(route, 200, { items: [institution(ids.a, "Colegio Uno", "ACTIVE")], nextCursor: null });
+    if (request.path.startsWith("plans")) return json(route, 200, { items: [{ id: ids.plan, key: "piloto", name: "Piloto", version: 1, entitlements: [] }], nextCursor: null });
+    if (request.path.endsWith("/history")) return json(route, 200, { events: [], payments: [] });
+    return json(route, 200, { items: [{ id: ids.b, institutionId: ids.a, planVersionId: ids.plan, status: "cancelled", periodStart: "2027-01-01", periodEnd: "2027-02-01", graceUntil: null, accepted: true }], nextCursor: null });
+  });
+  await page.goto("/plataforma/suscripciones");
+  await page.getByRole("button", { name: "Gestionar Colegio Uno" }).click();
+  await expect(page.getByText("Una suscripción cancelada no admite más acciones.")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Registrar evento de pago" })).toHaveCount(0);
+});
