@@ -1,6 +1,6 @@
 # FASE 12 — Seguridad y calidad (plan)
 
-Issue de seguimiento: #13. Alcance: `SECURITY_SPECIFICATION.md` (límites de tasa por actor/IP, CSP y cabeceras, auditoría con `request_id` sin secretos, pruebas de autorización, CI de secretos) y `TESTING_SPECIFICATION.md` (autorización negativa, rendimiento medido sin SLA); RF-11.04; deuda de F04, F10 y F11. Estado: **en curso** (no cerrada; el cierre y la aprobación de las decisiones candidatas requieren autorización expresa del propietario; las especificaciones F00 son borradores). F12 es previa al piloto (`DEVELOPMENT_ROADMAP.md`).
+Issue de seguimiento: #13. Alcance: `SECURITY_SPECIFICATION.md` (límites de tasa por actor/IP, CSP y cabeceras, auditoría con `request_id` sin secretos, pruebas de autorización, CI de secretos) y `TESTING_SPECIFICATION.md` (autorización negativa, rendimiento medido sin SLA); RF-11.04; deuda de F04, F10 y F11. Estado: **cerrada por instrucción expresa del propietario (2026-12-10)** con alcance diferido (ver `FASE_12_ACCEPTANCE.md`); las decisiones candidatas siguen sin aprobar y las especificaciones F00 son borradores. F12 es previa al piloto (`DEVELOPMENT_ROADMAP.md`).
 
 ## Hallazgo que condiciona el diseño
 La topología de despliegue (proxy, TLS, almacén compartido, observabilidad) es de F13. F12 entrega controles que funcionan **por instancia** y sin dependencias nuevas, y documenta lo que solo el despliegue puede cerrar (HSTS/TLS, Redis compartido, WAF, retención de logs).
@@ -32,7 +32,7 @@ La topología de despliegue (proxy, TLS, almacén compartido, observabilidad) es
 Cada rebanada incluye pruebas positivas y negativas, trazabilidad y paso en CI.
 
 ## Estado de la fase
-Las cinco rebanadas están implementadas como **candidatas**; la fase sigue **abierta** hasta que el propietario la cierre. Verificado: `tests/unit/security.test.ts` y `secret-scan.test.ts`, el bloque F12 de `browser-session.test.mjs` (cabeceras, bitácora, 429, barrido de 111 rutas), `subscription-billing.sql` (auditoría), e2e de cabeceras, lint, typecheck, análisis de secretos y línea base de carga.
+Las cinco rebanadas están implementadas como **candidatas**; la fase fue cerrada formalmente (2026-12-10) sin aprobar las decisiones candidatas. Verificado: `tests/unit/security.test.ts` y `secret-scan.test.ts`, el bloque F12 de `browser-session.test.mjs` (cabeceras, bitácora, 429, barrido de 111 rutas), `subscription-billing.sql` (auditoría), e2e de cabeceras, lint, typecheck, análisis de secretos y línea base de carga.
 
 ## Riesgos y límites conocidos
 - Los límites son **por instancia**: con varias réplicas el total efectivo se multiplica; un almacén compartido es de F13.

@@ -136,7 +136,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-10.05 exportación al terminar el servicio | — | Diferido (política de retención pendiente) |
 | Proveedor de pagos, precios, impuestos, CFDI, prorrateo, zona de facturación | — | Diferido (ADR/política pendientes) |
 
-## Avance F12 (fase abierta; ver FASE_12_PLAN.md)
+## Avance F12 (fase cerrada con alcance diferido; ver FASE_12_ACCEPTANCE.md)
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
