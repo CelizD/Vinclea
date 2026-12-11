@@ -49,11 +49,14 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [rows, kind]);
   const visible = useMemo(() => rows.filter((row) => !kind || !value || (kind === "teacherId" ? row.teacherId === value : kind === "spaceId" ? row.spaceId === value : row.groupIds.includes(value))), [rows, kind, value]);
+  // Several sessions can start in the same cell (that is exactly what a teacher/group/space overlap looks like), so a cell holds a list.
   const sessionAt = useMemo(() => {
-    const map = new Map<string, Placed>();
-    for (const row of visible) { const first = blocks.find((item) => item.id === row.blockIds[0]); if (first) map.set(`${first.weekday}|${first.start}`, row); }
+    const map = new Map<string, Placed[]>();
+    for (const row of visible) { const first = blocks.find((item) => item.id === row.blockIds[0]); if (first) map.set(`${first.weekday}|${first.start}`, [...(map.get(`${first.weekday}|${first.start}`) ?? []), row]); }
     return map;
   }, [visible, blocks]);
+  /** The session the keyboard takes in a cell: a movable one, preferring one in conflict. */
+  const pick = (list: Placed[]) => list.find((row) => !row.locked && conflicts.has(keyOf(row))) ?? list.find((row) => !row.locked) ?? list[0];
   const heldRow = held ? rows.find((row) => keyOf(row) === held) ?? null : null;
   const active = cursor ?? { day: days[0], start: starts[0] };
 
@@ -80,14 +83,17 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
     return Boolean(heldRow && target && runStartingAt(blocks, target, heldRow.blockIds.length));
   };
 
-  function activate(day: number, start: number) {
-    const row = sessionAt.get(`${day}|${start}`);
-    if (heldRow) { drop(day, start); return; }
-    if (!editable) return;
-    if (!row) return;
+  function take(row: Placed, many = false) {
     if (row.locked) { setAnnouncement(`${labelOf(row)} está bloqueada: desbloquéala para moverla.`); return; }
     setHeld(keyOf(row));
-    setAnnouncement(`Tomaste ${labelOf(row)}. Usa las flechas para elegir el destino, Enter para soltar y Escape para cancelar.`);
+    setAnnouncement(`Tomaste ${labelOf(row)}${many ? " (hay varias sesiones en esta celda; se toma una movible, la que tiene conflicto primero)" : ""}. Usa las flechas para elegir el destino, Enter para soltar y Escape para cancelar.`);
+  }
+
+  function activate(day: number, start: number) {
+    const list = sessionAt.get(`${day}|${start}`) ?? [];
+    if (heldRow) { drop(day, start); return; }
+    if (!editable || list.length === 0) return;
+    take(pick(list), list.length > 1);
   }
 
   function onKey(event: React.KeyboardEvent, day: number, start: number) {
@@ -135,24 +141,34 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
                 <th scope="row" className="p-1 text-left font-normal">{hhmm(start)}</th>
                 {days.map((day) => {
                   const block = blockAt.get(`${day}|${start}`);
-                  const row = sessionAt.get(`${day}|${start}`);
+                  const list = sessionAt.get(`${day}|${start}`) ?? [];
                   const isActive = active.day === day && active.start === start;
-                  const problems = row ? conflicts.get(keyOf(row)) : undefined;
-                  const isHeld = Boolean(row && held === keyOf(row));
+                  const hasProblems = list.some((item) => conflicts.has(keyOf(item)));
+                  const isHeld = list.some((item) => held === keyOf(item));
                   if (!block) return <td key={day} role="gridcell" aria-label={`${DAYS[day]} ${hhmm(start)}: fuera de horario`} className="border bg-muted/40 p-1" />;
-                  const description = row ? `${labelOf(row)}, ${row.teacher}, ${row.space}${row.locked ? ", bloqueada" : ""}${problems ? `, conflicto: ${problems.join("; ")}` : ""}${isHeld ? ", tomada" : ""}` : "libre";
+                  const describe = (item: Placed) => `${labelOf(item)}, ${item.teacher}, ${item.space}${item.locked ? ", bloqueada" : ""}${conflicts.has(keyOf(item)) ? `, conflicto: ${conflicts.get(keyOf(item))!.join("; ")}` : ""}${held === keyOf(item) ? ", tomada" : ""}`;
+                  const description = list.length === 0 ? "libre" : list.map(describe).join(" | ");
                   return (
                     <td key={day} role="gridcell" data-cell={`${day}|${start}`} tabIndex={isActive ? 0 : -1} aria-selected={isHeld}
                       aria-label={`${DAYS[day]} ${hhmm(start)}: ${description}`}
                       onKeyDown={(event) => onKey(event, day, start)} onFocus={() => setCursor({ day, start })} onClick={() => activate(day, start)}
-                      draggable={Boolean(editable && row && !row.locked)}
-                      onDragStart={(event) => { if (!row) return; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", keyOf(row)); setHeld(keyOf(row)); setAnnouncement(`Arrastrando ${labelOf(row)}.`); }}
                       onDragOver={(event) => { if (!heldRow) return; event.preventDefault(); event.dataTransfer.dropEffect = fits(day, start) ? "move" : "none"; setOver(`${day}|${start}`); }}
                       onDragLeave={() => setOver((current) => (current === `${day}|${start}` ? null : current))}
                       onDrop={(event) => { event.preventDefault(); setOver(null); drop(day, start); }}
                       onDragEnd={() => { setOver(null); setHeld(null); }}
-                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${problems ? "border-2 border-destructive " : ""}${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""} ${over === `${day}|${start}` ? (fits(day, start) ? "outline outline-2 outline-primary" : "cursor-not-allowed outline outline-2 outline-dashed outline-destructive") : ""}`}>
-                      {row && <span aria-hidden="true"><strong>{row.subject}</strong> {row.groups.join(", ")}<br />{row.space}{row.locked ? " · bloqueada" : ""}{problems ? <><br /><span className="font-semibold text-destructive">⚠ {problems.join("; ")}</span></> : null}</span>}
+                      className={`min-h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${hasProblems ? "border-2 border-destructive " : ""}${isHeld ? "bg-primary/20" : heldRow && list.length === 0 ? "hover:bg-primary/10" : ""} ${over === `${day}|${start}` ? (fits(day, start) ? "outline outline-2 outline-primary" : "cursor-not-allowed outline outline-2 outline-dashed outline-destructive") : ""}`}>
+                      {list.map((item) => {
+                        const problems = conflicts.get(keyOf(item));
+                        return (
+                          <div key={keyOf(item)} aria-hidden="true" data-session={keyOf(item)} className={list.length > 1 ? "mb-1 border-b pb-1 last:mb-0 last:border-b-0 last:pb-0" : ""}
+                            draggable={Boolean(editable && !item.locked)}
+                            onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", keyOf(item)); setHeld(keyOf(item)); setAnnouncement(`Arrastrando ${labelOf(item)}.`); }}
+                            onClick={(event) => { if (!heldRow && editable) { event.stopPropagation(); take(item, false); } }}>
+                            <strong>{item.subject}</strong> {item.groups.join(", ")}<br />{item.space}{item.locked ? " · bloqueada" : ""}
+                            {problems ? <><br /><span className="font-semibold text-destructive">⚠ {problems.join("; ")}</span></> : null}
+                          </div>
+                        );
+                      })}
                     </td>
                   );
                 })}
