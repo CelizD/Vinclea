@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 type Recorded = { method: string; path: string; key: string | undefined; body: unknown };
@@ -781,6 +782,62 @@ test("schedule versions: drafts come from a valid job, edits are validated, publ
   expect(lock?.body).toMatchObject({ expectedRevision: 3 });
   expect(lock?.key).toMatch(/^[0-9a-f-]{36}$/);
   await expect(page.getByRole("list", { name: "Horario publicado" })).toContainText("Matemáticas");
+});
+
+test("weekly calendar: a session can be moved with the keyboard alone, Escape cancels, locked sessions stay put and the validator's refusal keeps the context", async ({ page }) => {
+  const periodId = id(220), draftId = id(221), shift = id(222);
+  const row = { requirementId: "g1:s1", occurrence: 0, blockIds: ["b1"], spaceId: id(223), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(224), groupIds: [id(225)] };
+  const locked = { ...row, requirementId: "g1:s2", blockIds: ["b2"], locked: true, start: 470, end: 520, subject: "Historia" };
+  const detail = { id: draftId, name: "Borrador K", status: "draft", revision: 5, parentId: null, assignments: 2, stale: false, validation: null, createdAt: "2027-01-02T10:00:00Z", publishedAt: null, assignmentList: [row, locked],
+    blocks: [{ id: "b1", shiftId: shift, weekday: 1, start: 420, end: 470 }, { id: "b2", shiftId: shift, weekday: 1, start: 470, end: 520 }, { id: "b3", shiftId: shift, weekday: 2, start: 420, end: 470 }, { id: "b4", shiftId: shift, weekday: 2, start: 470, end: 520 }], spaces: [{ id: id(223), code: "A-101", kind: "classroom" }], changes: [] };
+  const calls = await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }] } });
+    if (request.path.endsWith("/versions") && request.method === "GET") return json(route, 200, { versions: [{ ...detail, assignmentList: undefined }] });
+    if (request.path.endsWith("/jobs") && request.method === "GET") return json(route, 200, { jobs: [] });
+    if (request.path.endsWith(`/versions/${draftId}`)) return json(route, 200, { version: detail });
+    if (request.path.endsWith(`/versions/${draftId}/edits`)) {
+      const edit = (request.body as { edits: Array<{ blockIds: string[] }> }).edits[0];
+      return edit.blockIds[0] === "b4" ? json(route, 422, { valid: false, violations: [{ code: "teacher_unavailable" }] }) : json(route, 201, { id: draftId });
+    }
+    if (request.path.includes("/published")) return json(route, 200, { published: null });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/versiones");
+  await page.getByRole("button", { name: "Abrir Borrador K" }).click();
+  const grid = page.getByRole("grid", { name: "Calendario semanal de sesiones" });
+  await expect(grid).toBeVisible();
+  // Only one cell is in the tab order (roving tabindex).
+  await expect(grid.locator("[tabindex='0']")).toHaveCount(1);
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+  const first = grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Tomaste Matemáticas 1A sesión 1" })).toBeVisible();
+  // Escape cancels without sending anything.
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Cancelaste el movimiento; nada cambió.")).toBeVisible();
+  expect(calls.some((call) => call.path.endsWith("/edits"))).toBe(false);
+  // A locked session cannot be picked up.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Historia 1A sesión 1 está bloqueada: desbloquéala para moverla.")).toBeVisible();
+  // Pick up, go to Tuesday 07:00 (arrows) and drop: one move edit with the optimistic revision.
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(1);
+  expect(calls.find((call) => call.path.endsWith("/edits"))?.body).toMatchObject({ expectedRevision: 5, edits: [{ op: "move", requirementId: "g1:s1", occurrence: 0, blockIds: ["b3"], spaceId: id(223) }] });
+  // The validator's refusal is explained and the calendar stays on screen.
+  await grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("p[role=alert]")).toContainText("el docente no está disponible");
+  await expect(grid).toBeVisible();
 });
 
 test("a viewer without edit permission is shown only the published schedule", async ({ page }) => {

@@ -4,6 +4,7 @@ import { StructureFailure } from "@/components/structure/notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { WeekCalendar } from "./week-calendar";
 import { structureAction, structureFailureMessage, structureRequest, useResource, type ScopeInstitution } from "@/lib/structure-api";
 
 type Version = {
@@ -161,6 +162,7 @@ export default function VersionsPage() {
           <CardHeader><CardTitle>{open.name} · {STATUS[open.status]} · revisión {open.revision}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {open.status !== "draft" && <p className="text-xs text-muted-foreground">Esta versión no se edita. Bifúrcala para ajustar.</p>}
+            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
             {rows.length === 0 ? <p className="text-sm text-muted-foreground">Sin sesiones colocadas.</p> : (
               <ul aria-label="Sesiones colocadas" className="space-y-2 text-sm">
                 {rows.map((row) => {
