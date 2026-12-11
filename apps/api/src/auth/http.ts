@@ -1,5 +1,5 @@
 import {
-  Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException,
+  Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, HttpCode, HttpException, Inject, NotFoundException, Optional,
   Param, Patch, Put, Post, Query, Req, Res, StreamableFile, UnprocessableEntityException, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
 import { createIdentityLookup, createOidcTransactionStore, createSessionStore, findAuthorizedCampus, PrismaClient, readPlatformCatalog, editPlatformInstitution, changePlatformInstitutionStatus, createPlatformPlanVersion, createPlatformSubscription, readPlatformSubscriptions, readPlatformAudit, recordPlatformDenial, type PlatformOperation, onboardInstitution, enrollInvitedIdentity, acceptInstitutionInvitation, manageInstitutionInvitation, createCampusBuilding, createCampusFloor, createAcademicLevel, createAcademicProgram, createAcademicGrade, createAcademicUnit, createCampusShift, createScheduleBlock, createCalendarException, readMyStructureScope, readCampusStructure, readAcademicCatalog, createInstitutionCampus, setStructureActive, updateStructureElement, readStructureAudit, type PlanningKind, createPlanningItem, updatePlanningItem, setPlanningActive, setPeriodStatus, readAcademicPlanning, createAcademicGroup, updateAcademicGroup, setAcademicGroupActive, readAcademicGroups, setCurriculumEntry, setCurriculumActive, readCurriculum, setTeachingAssignment, setAssignmentActive, createJointSession, setJointSessionActive, readTeachingPlan, addTeacherWindow, addTeacherException, setTeacherAvailabilityActive, readTeacherAvailability, setCurriculumBlocks, readSessionRequirements, suggestTeachingAssignments, createSpace, updateSpace, setSpaceActive, createEquipmentType, setEquipmentActive, setSpaceEquipment, addSpaceWindow, setSpaceWindowActive, createSpaceReservation, cancelSpaceReservation, setCurriculumSpaceRule, setGroupSpaceNeed, setSpaceAssignment, setSpaceAssignmentLock, setSpaceAssignmentActive, readSpaces, readSpaceRules, readSpacePlan, createSchedulingSnapshot, readSchedulingSnapshots, readSchedulingSnapshot, createSchedulingJob, cancelSchedulingJob, readSchedulingJobs, readSchedulingJob, createScheduleVersion, forkScheduleVersion, editScheduleVersion, discardScheduleVersion, publishScheduleVersion, readScheduleVersions, readScheduleVersion, readScheduleVersionForValidation, compareScheduleVersions, readPublishedSchedule, previewImportBatch, confirmImportBatch, readImportBatches, readSpaceOccupancy, createPortalShare, revokePortalShare, readPortalShares, readPublicSchedule, transitionSubscription, recordSubscriptionPayment, applySubscriptionLapse, readSubscriptionHistory, readMySubscription, exportInstitutionData } from "@vinclea/database";
@@ -22,10 +22,12 @@ import { reportToXlsx, templateToXlsx } from "../reports/xlsx";
 import { reportToPdf } from "../reports/pdf";
 import { occupancyReport, scheduleReport, type OccupancyDoc, type PublishedDoc, type Report } from "../reports/table";
 import { ImportFileError, importTemplateRows, parseImportCsv, type ImportRow } from "../imports/csv";
+import type { TenantQuota } from "../security/tenant-quota";
 import { createSchedulingRunner } from "../scheduling/runner";
 import { applyEdits, EditError, type Placement } from "../scheduling/edits";
 import { parseInstitutionId, parsePage, parseIdempotencyKey, parseInstitutionEdit, parseStatusChange, parseOnboarding, parseNewPlanVersion, parseNewSubscription, parseSubscriptionTransition, parseSubscriptionPayment, parseLapse, parseAuditCursor, parseInvitationAction, PlatformInputError, record } from "../platform/input";
 const AUTH = Symbol("auth");
+export const TENANT_QUOTA = Symbol("tenant-quota");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 
@@ -686,7 +688,13 @@ type StructureResult = { outcome: string; [key: string]: unknown } | undefined;
 /** F04 institutional structure. Authorization is decided in PostgreSQL; this layer validates shape and origin only. */
 @Controller("api/v1")
 export class InstitutionStructureController {
-  constructor(@Inject(AUTH) private readonly auth: Runtime) {}
+  constructor(@Inject(AUTH) private readonly auth: Runtime, @Optional() @Inject(TENANT_QUOTA) private readonly quota?: TenantQuota) {}
+
+  /** Institution quota (hardening, candidate): checked before the work, charged only when the database authorized the caller. */
+  private async underQuota(tenantId: string | undefined) {
+    const wait = tenantId ? await this.quota?.exceeded(tenantId) : 0;
+    if (wait) throw new HttpException({ statusCode: 429, message: "Too Many Requests", retryAfterSeconds: wait }, 429);
+  }
 
   private async read(cookie: string | undefined, ids: Record<string, unknown>, resultKey: string, run: (secret: string, ids: Record<string, string>) => Promise<StructureResult>) {
     const secret = readSessionCookie(cookie);
@@ -698,9 +706,10 @@ export class InstitutionStructureController {
       if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
       throw error;
     }
+    await this.underQuota(checked.tenantId);
     const result = await run(secret, checked).catch(() => { throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "ok": return { [resultKey]: result[resultKey] };
+      case "ok": if (checked.tenantId) await this.quota?.record(checked.tenantId); return { [resultKey]: result[resultKey] };
       case "forbidden": throw new ForbiddenException();
       case "not_found": throw new NotFoundException();
       case "invalid": throw new UnprocessableEntityException();
@@ -776,9 +785,10 @@ export class InstitutionStructureController {
       if (error instanceof PlatformInputError) throw new UnprocessableEntityException();
       throw error;
     }
+    await this.underQuota(checked.tenantId);
     const result = await run(secret, checked, parsed, key).catch((error) => { if (error instanceof HttpException) throw error; throw new ServiceUnavailableException(); });
     switch (result?.outcome) {
-      case "ok": return result[resultKey];
+      case "ok": if (checked.tenantId) await this.quota?.record(checked.tenantId); return result[resultKey];
       case "forbidden": throw new ForbiddenException();
       case "not_found": throw new NotFoundException();
       case "not_entitled": throw new HttpException("Payment Required", 402);

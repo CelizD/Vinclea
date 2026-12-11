@@ -198,6 +198,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | SECURITY: límites de tasa compartidos entre instancias | `shared-limiter.ts`; `shared-limiter.test.ts`, `rate-limit-redis.test.mjs` (Redis real, CI) | Implementado (candidato); degrada a local si Redis falla |
 | SECURITY: CSP sin `unsafe-inline` en scripts | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras | Implementado (candidato); estilos conservan `unsafe-inline` |
 | TESTING: rendimiento de rutas con base de datos | `load-baseline.mjs` `measure` + bloque en `browser-session.test.mjs` | Parcial: mide y no impone SLA; solo lecturas |
+| SECURITY: rate limits por tenant | `tenant-quota.ts`; `tenant-quota.test.ts`; prueba HTTP | Implementado (candidato, valor por defecto sin datos reales); solo rutas de estructura/horarios por institución |
 
 ## Avance pulido de pantallas y flujos (ver UX_POLISH_PLAN.md)
 
