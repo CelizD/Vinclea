@@ -18,3 +18,15 @@ Auditoría automática con axe sobre **todas** las pantallas (26 rutas) en tema 
 
 ## Límites
 Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una revisión manual con lector de pantalla ni pruebas con usuarios. Las pantallas se auditaron en estado vacío/error con la API simulada; los estados con datos (tablas, calendario, formularios largos) solo los cubren las pruebas funcionales existentes. Pendiente: revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
+
+## Calendario semanal con alternativa de teclado (candidato)
+
+`apps/web/app/configuracion/versiones/week-calendar.tsx` añade a la versión abierta un calendario semanal (rejilla `role="grid"`, filtro por grupo/docente/espacio, leyenda). Es la alternativa de teclado que pide la especificación UI ("arrastrar y soltar con alternativa teclado/formulario"):
+
+- Flechas/Inicio/Fin mueven el foco (tabindex itinerante: una sola celda en el orden de tabulación).
+- Enter o Espacio sobre una sesión la toma; flechas eligen la celda destino; Enter o Espacio la suelta; Escape cancela sin enviar nada. El clic hace lo mismo (sin arrastre con puntero).
+- Una sesión bloqueada no se toma; un destino donde no caben los bloques consecutivos del mismo turno se rechaza en el cliente con un aviso.
+- El movimiento se envía como una edición `move` con `expectedRevision`; el validador del servidor decide, y su rechazo se muestra sin perder el contexto. El espacio se conserva (el cambio de espacio sigue en el formulario «Mover»).
+- Los anuncios van en una región `role="status"` `aria-live="polite"`.
+
+Pendiente: arrastre con puntero (opcional), revisión manual con lector de pantalla, vista de conflictos y pendientes sobre la rejilla. Todo candidato hasta aprobación expresa.

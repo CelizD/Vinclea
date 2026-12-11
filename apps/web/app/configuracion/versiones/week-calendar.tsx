@@ -1,0 +1,148 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+type Block = { id: string; shiftId: string; weekday: number; start: number; end: number };
+type Placed = { requirementId: string; occurrence: number; blockIds: string[]; spaceId: string; locked: boolean; weekday: number; start: number; end: number; subject: string; teacher: string; space: string; groups: string[]; teacherId: string; groupIds: string[] };
+export type CalendarMove = { op: "move"; requirementId: string; occurrence: number; blockIds: string[]; spaceId: string };
+
+const DAYS = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+const labelOf = (row: Placed) => `${row.subject} ${row.groups.join(" ")} sesión ${row.occurrence + 1}`;
+const keyOf = (row: Placed) => `${row.requirementId}#${row.occurrence}`;
+
+/** Consecutive blocks of one day and shift starting at `first`: where a session of `size` blocks can begin. Null when it does not fit. */
+export function runStartingAt(blocks: Block[], first: Block, size: number): string[] | null {
+  const same = blocks.filter((item) => item.weekday === first.weekday && item.shiftId === first.shiftId).sort((a, b) => a.start - b.start);
+  const at = same.findIndex((item) => item.id === first.id);
+  const slice = same.slice(at, at + size);
+  if (at < 0 || slice.length < size) return null;
+  return slice.every((item, index) => index === 0 || slice[index - 1].end === item.start) ? slice.map((item) => item.id) : null;
+}
+
+/**
+ * Weekly calendar of a draft (UI spec: drag and drop with a keyboard/form alternative). It is a grid operated with the
+ * arrow keys: Enter or Space on a session picks it up, the arrows choose the destination, Enter or Space drops it and
+ * Escape cancels. A click does the same, so no pointer drag is required. The server validator still decides: this component
+ * only proposes a `move` edit and the page shows the validator's verdict without losing context.
+ */
+export function WeekCalendar({ blocks, rows, editable, onMove }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void }) {
+  const days = useMemo(() => [...new Set(blocks.map((item) => item.weekday))].sort((a, b) => a - b), [blocks]);
+  const starts = useMemo(() => [...new Set(blocks.map((item) => item.start))].sort((a, b) => a - b), [blocks]);
+  const blockAt = useMemo(() => new Map(blocks.map((item) => [`${item.weekday}|${item.start}`, item])), [blocks]);
+  const [kind, setKind] = useState<"" | "groupId" | "teacherId" | "spaceId">("");
+  const [value, setValue] = useState("");
+  const [held, setHeld] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ day: number; start: number } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const wantFocus = useRef(false);
+  const root = useRef<HTMLTableElement>(null);
+
+  const options = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      if (kind === "teacherId") map.set(row.teacherId, row.teacher);
+      if (kind === "spaceId") map.set(row.spaceId, row.space);
+      if (kind === "groupId") row.groupIds.forEach((id, index) => map.set(id, row.groups[index] ?? "grupo"));
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows, kind]);
+  const visible = useMemo(() => rows.filter((row) => !kind || !value || (kind === "teacherId" ? row.teacherId === value : kind === "spaceId" ? row.spaceId === value : row.groupIds.includes(value))), [rows, kind, value]);
+  const sessionAt = useMemo(() => {
+    const map = new Map<string, Placed>();
+    for (const row of visible) { const first = blocks.find((item) => item.id === row.blockIds[0]); if (first) map.set(`${first.weekday}|${first.start}`, row); }
+    return map;
+  }, [visible, blocks]);
+  const heldRow = held ? rows.find((row) => keyOf(row) === held) ?? null : null;
+  const active = cursor ?? { day: days[0], start: starts[0] };
+
+  useEffect(() => {
+    if (!wantFocus.current || !root.current) return;
+    wantFocus.current = false;
+    root.current.querySelector<HTMLElement>(`[data-cell="${active.day}|${active.start}"]`)?.focus();
+  });
+  useEffect(() => { if (held && !rows.some((row) => keyOf(row) === held)) setHeld(null); }, [rows, held]);
+
+  function drop(day: number, start: number) {
+    const target = blockAt.get(`${day}|${start}`);
+    if (!heldRow || !target) return;
+    const blockIds = runStartingAt(blocks, target, heldRow.blockIds.length);
+    if (!blockIds) { setAnnouncement(`No cabe una sesión de ${heldRow.blockIds.length} bloque(s) a partir de ${DAYS[day]} ${hhmm(start)}. Elige otra celda o pulsa Escape.`); return; }
+    setAnnouncement(`Se propuso mover ${labelOf(heldRow)} a ${DAYS[day]} ${hhmm(start)}; el validador decide si se guarda.`);
+    onMove({ op: "move", requirementId: heldRow.requirementId, occurrence: heldRow.occurrence, blockIds, spaceId: heldRow.spaceId });
+    setHeld(null);
+  }
+
+  function activate(day: number, start: number) {
+    const row = sessionAt.get(`${day}|${start}`);
+    if (heldRow) { drop(day, start); return; }
+    if (!editable) return;
+    if (!row) return;
+    if (row.locked) { setAnnouncement(`${labelOf(row)} está bloqueada: desbloquéala para moverla.`); return; }
+    setHeld(keyOf(row));
+    setAnnouncement(`Tomaste ${labelOf(row)}. Usa las flechas para elegir el destino, Enter para soltar y Escape para cancelar.`);
+  }
+
+  function onKey(event: React.KeyboardEvent, day: number, start: number) {
+    const dayIndex = days.indexOf(day), startIndex = starts.indexOf(start);
+    let next: { day: number; start: number } | null = null;
+    if (event.key === "ArrowRight") next = { day: days[Math.min(days.length - 1, dayIndex + 1)], start };
+    else if (event.key === "ArrowLeft") next = { day: days[Math.max(0, dayIndex - 1)], start };
+    else if (event.key === "ArrowDown") next = { day, start: starts[Math.min(starts.length - 1, startIndex + 1)] };
+    else if (event.key === "ArrowUp") next = { day, start: starts[Math.max(0, startIndex - 1)] };
+    else if (event.key === "Home") next = { day: days[0], start };
+    else if (event.key === "End") next = { day: days[days.length - 1], start };
+    else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(day, start); return; }
+    else if (event.key === "Escape" && held) { event.preventDefault(); setHeld(null); setAnnouncement("Cancelaste el movimiento; nada cambió."); return; }
+    if (next) { event.preventDefault(); wantFocus.current = true; setCursor(next); }
+  }
+
+  if (days.length === 0 || starts.length === 0) return <p className="text-sm text-muted-foreground">Sin bloques horarios definidos.</p>;
+  return (
+    <section aria-label="Calendario semanal" className="space-y-2">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">Ver por
+          <select value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setValue(""); }} className="ml-2 h-9 rounded-md border bg-background px-2 text-sm">
+            <option value="">Todo</option><option value="groupId">Grupo</option><option value="teacherId">Docente</option><option value="spaceId">Espacio</option>
+          </select></label>
+        {kind && <label className="text-sm">Elemento
+          <select value={value} onChange={(event) => setValue(event.target.value)} className="ml-2 h-9 rounded-md border bg-background px-2 text-sm">
+            <option value="">Todos</option>{options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+          </select></label>}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {editable ? "Para mover una sesión sin arrastrar: ubícate en ella con las flechas, pulsa Enter o Espacio para tomarla, elige la celda destino con las flechas y pulsa Enter para soltarla (Escape cancela). También puedes hacer clic en la sesión y luego en el destino. " : "Esta versión no se edita; el calendario es de consulta. "}
+        El validador revisa el movimiento antes de guardarlo. Leyenda: «bloqueada» no se puede mover.
+      </p>
+      <p role="status" aria-live="polite" className="min-h-5 text-sm">{announcement}</p>
+      <div className="overflow-x-auto">
+        <table ref={root} role="grid" aria-label="Calendario semanal de sesiones" className="w-full border-collapse text-xs">
+          <thead><tr><th scope="col" className="p-1 text-left">Hora</th>{days.map((day) => <th key={day} scope="col" className="p-1 text-left">{DAYS[day]}</th>)}</tr></thead>
+          <tbody>
+            {starts.map((start) => (
+              <tr key={start}>
+                <th scope="row" className="p-1 text-left font-normal">{hhmm(start)}</th>
+                {days.map((day) => {
+                  const block = blockAt.get(`${day}|${start}`);
+                  const row = sessionAt.get(`${day}|${start}`);
+                  const isActive = active.day === day && active.start === start;
+                  const isHeld = Boolean(row && held === keyOf(row));
+                  if (!block) return <td key={day} role="gridcell" aria-label={`${DAYS[day]} ${hhmm(start)}: fuera de horario`} className="border bg-muted/40 p-1" />;
+                  const description = row ? `${labelOf(row)}, ${row.teacher}, ${row.space}${row.locked ? ", bloqueada" : ""}${isHeld ? ", tomada" : ""}` : "libre";
+                  return (
+                    <td key={day} role="gridcell" data-cell={`${day}|${start}`} tabIndex={isActive ? 0 : -1} aria-selected={isHeld}
+                      aria-label={`${DAYS[day]} ${hhmm(start)}: ${description}`}
+                      onKeyDown={(event) => onKey(event, day, start)} onFocus={() => setCursor({ day, start })} onClick={() => activate(day, start)}
+                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""}`}>
+                      {row && <span aria-hidden="true"><strong>{row.subject}</strong> {row.groups.join(", ")}<br />{row.space}{row.locked ? " · bloqueada" : ""}</span>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
