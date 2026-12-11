@@ -26,7 +26,7 @@ export function runStartingAt(blocks: Block[], first: Block, size: number): stri
  * Escape cancels. A click does the same, so no pointer drag is required. The server validator still decides: this component
  * only proposes a `move` edit and the page shows the validator's verdict without losing context.
  */
-export function WeekCalendar({ blocks, rows, editable, onMove }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void }) {
+export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pending }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void; conflicts: ReadonlyMap<string, string[]>; pending: number | null }) {
   const days = useMemo(() => [...new Set(blocks.map((item) => item.weekday))].sort((a, b) => a - b), [blocks]);
   const starts = useMemo(() => [...new Set(blocks.map((item) => item.start))].sort((a, b) => a - b), [blocks]);
   const blockAt = useMemo(() => new Map(blocks.map((item) => [`${item.weekday}|${item.start}`, item])), [blocks]);
@@ -112,7 +112,11 @@ export function WeekCalendar({ blocks, rows, editable, onMove }: { blocks: Block
       </div>
       <p className="text-xs text-muted-foreground">
         {editable ? "Para mover una sesión sin arrastrar: ubícate en ella con las flechas, pulsa Enter o Espacio para tomarla, elige la celda destino con las flechas y pulsa Enter para soltarla (Escape cancela). También puedes hacer clic en la sesión y luego en el destino. " : "Esta versión no se edita; el calendario es de consulta. "}
-        El validador revisa el movimiento antes de guardarlo. Leyenda: «bloqueada» no se puede mover.
+        El validador revisa el movimiento antes de guardarlo. Leyenda: «⚠» sesión en conflicto según el validador (se indica el motivo); «bloqueada» no se puede mover.
+      </p>
+      <p className="text-sm" data-testid="calendar-summary">
+        {conflicts.size === 0 ? "El validador no reporta conflictos en las sesiones colocadas." : `${conflicts.size} sesión(es) con conflicto marcadas con «⚠».`}
+        {pending !== null && pending > 0 ? ` Faltan ${pending} sesión(es) por colocar: el horario está incompleto y no se puede publicar.` : ""}
       </p>
       <p role="status" aria-live="polite" className="min-h-5 text-sm">{announcement}</p>
       <div className="overflow-x-auto">
@@ -126,15 +130,16 @@ export function WeekCalendar({ blocks, rows, editable, onMove }: { blocks: Block
                   const block = blockAt.get(`${day}|${start}`);
                   const row = sessionAt.get(`${day}|${start}`);
                   const isActive = active.day === day && active.start === start;
+                  const problems = row ? conflicts.get(keyOf(row)) : undefined;
                   const isHeld = Boolean(row && held === keyOf(row));
                   if (!block) return <td key={day} role="gridcell" aria-label={`${DAYS[day]} ${hhmm(start)}: fuera de horario`} className="border bg-muted/40 p-1" />;
-                  const description = row ? `${labelOf(row)}, ${row.teacher}, ${row.space}${row.locked ? ", bloqueada" : ""}${isHeld ? ", tomada" : ""}` : "libre";
+                  const description = row ? `${labelOf(row)}, ${row.teacher}, ${row.space}${row.locked ? ", bloqueada" : ""}${problems ? `, conflicto: ${problems.join("; ")}` : ""}${isHeld ? ", tomada" : ""}` : "libre";
                   return (
                     <td key={day} role="gridcell" data-cell={`${day}|${start}`} tabIndex={isActive ? 0 : -1} aria-selected={isHeld}
                       aria-label={`${DAYS[day]} ${hhmm(start)}: ${description}`}
                       onKeyDown={(event) => onKey(event, day, start)} onFocus={() => setCursor({ day, start })} onClick={() => activate(day, start)}
-                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""}`}>
-                      {row && <span aria-hidden="true"><strong>{row.subject}</strong> {row.groups.join(", ")}<br />{row.space}{row.locked ? " · bloqueada" : ""}</span>}
+                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${problems ? "border-2 border-destructive " : ""}${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""}`}>
+                      {row && <span aria-hidden="true"><strong>{row.subject}</strong> {row.groups.join(", ")}<br />{row.space}{row.locked ? " · bloqueada" : ""}{problems ? <><br /><span className="font-semibold text-destructive">⚠ {problems.join("; ")}</span></> : null}</span>}
                     </td>
                   );
                 })}

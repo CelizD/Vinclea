@@ -15,7 +15,7 @@ type Job = { id: string; jobStatus: string; stale: boolean; createdAt: string; c
 type Block = { id: string; shiftId: string; weekday: number; start: number; end: number };
 type Row = { requirementId: string; occurrence: number; blockIds: string[]; spaceId: string; locked: boolean; weekday: number; start: number; end: number; subject: string; teacher: string; space: string; groups: string[]; teacherId: string; groupIds: string[] };
 type Detail = Version & { assignmentList: Row[]; blocks: Block[]; spaces: Array<{ id: string; code: string; kind: string }>; changes: Array<{ revision: number; at: string; edits: unknown[] }> };
-type Verdict = { valid: boolean; complete: boolean; placed: number; expected: number; violations: Array<{ code: string }>; warnings: Array<{ code: string }> };
+type Verdict = { valid: boolean; complete: boolean; placed: number; expected: number; violations: Array<{ code: string; entity?: string; first?: string; second?: string }>; warnings: Array<{ code: string }> };
 type Comparison = { added: unknown[]; removed: unknown[]; changed: Array<{ requirementId: string; occurrence: number; from: { weekday: number; start: number; spaceId: string }; to: { weekday: number; start: number; spaceId: string } }>; unchanged: number };
 
 const STATUS: Record<Version["status"], string> = { draft: "borrador", published: "publicada", superseded: "reemplazada", discarded: "descartada" };
@@ -43,6 +43,21 @@ function runs(blocks: Block[], size: number) {
     }
   }
   return out.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Maps the validator's violations onto the sessions they name (`requirementId#occurrence`); the validator reports at most 50. */
+function conflictsBySession(violations: Verdict["violations"]) {
+  const map = new Map<string, string[]>();
+  const add = (key: string | undefined, code: string) => {
+    if (!key || !key.includes("#")) return;
+    const text = VIOLATIONS[code] ?? code;
+    const list = map.get(key) ?? [];
+    if (!list.includes(text)) map.set(key, [...list, text]);
+  };
+  for (const item of violations) {
+    if (item.first || item.second) { add(item.first, item.code); add(item.second, item.code); } else add(item.entity, item.code);
+  }
+  return map;
 }
 
 function useAttempt() {
@@ -96,6 +111,16 @@ export default function VersionsPage() {
   const usableJobs = (jobs.data?.jobs ?? []).filter((job) => job.jobStatus === "completed" && !job.stale);
   const open = detail.data?.version ?? null;
   const refresh = () => { versions.reload(); detail.reload(); };
+  const [live, setLive] = useState<Verdict | null>(null);
+  const draftOpenId = open?.id, openRevision = open?.revision, openStatus = open?.status;
+  // The calendar shows the validator's verdict for the open draft; a failure here is silent (the explicit "Validar" explains errors).
+  useEffect(() => {
+    setLive(null);
+    if (!base || !draftOpenId || openStatus !== "draft") return;
+    let current = true;
+    structureRequest<{ validation: Verdict }>(`${base}/versions/${draftOpenId}/validation`).then((result) => { if (current && result.ok) setLive(result.body.validation); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [base, draftOpenId, openRevision, openStatus]);
 
   async function act(path: string, body: unknown, after?: () => void, description = "El cambio") {
     const result = await structureAction<unknown>(`${base}/${path}`, body, attempt.key());
@@ -162,7 +187,7 @@ export default function VersionsPage() {
           <CardHeader><CardTitle>{open.name} · {STATUS[open.status]} · revisión {open.revision}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {open.status !== "draft" && <p className="text-xs text-muted-foreground">Esta versión no se edita. Bifúrcala para ajustar.</p>}
-            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
+            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} conflicts={conflictsBySession(live?.violations ?? [])} pending={live ? Math.max(0, live.expected - live.placed) : null} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
             {rows.length === 0 ? <p className="text-sm text-muted-foreground">Sin sesiones colocadas.</p> : (
               <ul aria-label="Sesiones colocadas" className="space-y-2 text-sm">
                 {rows.map((row) => {

@@ -795,6 +795,7 @@ test("weekly calendar: a session can be moved with the keyboard alone, Escape ca
     if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }] } });
     if (request.path.endsWith("/versions") && request.method === "GET") return json(route, 200, { versions: [{ ...detail, assignmentList: undefined }] });
     if (request.path.endsWith("/jobs") && request.method === "GET") return json(route, 200, { jobs: [] });
+    if (request.path.endsWith(`/versions/${draftId}/validation`)) return json(route, 200, { validation: { valid: false, complete: false, placed: 2, expected: 3, warnings: [], violations: [{ code: "teacher_overlap", entity: id(224), first: "g1:s1#0", second: "g1:s2#0" }, { code: "space_capacity", entity: "g1:s1#0" }, { code: "incomplete", placed: 2, expected: 3 }] } });
     if (request.path.endsWith(`/versions/${draftId}`)) return json(route, 200, { version: detail });
     if (request.path.endsWith(`/versions/${draftId}/edits`)) {
       const edit = (request.body as { edits: Array<{ blockIds: string[] }> }).edits[0];
@@ -807,6 +808,12 @@ test("weekly calendar: a session can be moved with the keyboard alone, Escape ca
   await page.getByRole("button", { name: "Abrir Borrador K" }).click();
   const grid = page.getByRole("grid", { name: "Calendario semanal de sesiones" });
   await expect(grid).toBeVisible();
+  // The validator's verdict is drawn on the grid: both overlapping sessions are marked with the reason, and pending sessions are counted.
+  await expect(page.getByTestId("calendar-summary")).toContainText("2 sesión(es) con conflicto");
+  await expect(page.getByTestId("calendar-summary")).toContainText("Faltan 1 sesión(es) por colocar");
+  await expect(grid.getByRole("gridcell", { name: /Lunes 07:00: .*conflicto: el docente ya tiene otra sesión a esa hora; el espacio es más pequeño que el grupo/ })).toBeVisible();
+  await expect(grid.getByRole("gridcell", { name: /Lunes 07:50: .*bloqueada, conflicto: el docente ya tiene otra sesión a esa hora/ })).toBeVisible();
+  await expect(grid.getByRole("gridcell", { name: /Martes 07:00: libre/ })).toBeVisible();
   // Only one cell is in the tab order (roving tabindex).
   await expect(grid.locator("[tabindex='0']")).toHaveCount(1);
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
