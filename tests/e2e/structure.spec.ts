@@ -838,8 +838,8 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(1);
   expect(calls.find((call) => call.path.endsWith("/edits"))?.body).toMatchObject({ expectedRevision: 5, edits: [{ op: "move", requirementId: "g1:s1", occurrence: 0, blockIds: ["b3"], spaceId: id(223) }] });
   // Pointer: a free session is draggable, a locked one is not; dropping on another cell sends one move.
-  await expect(grid.getByRole("gridcell", { name: /Lunes 07:50: Historia/ })).toHaveAttribute("draggable", "false");
-  const source = grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ });
+  await expect(grid.locator('[data-session="g1:s2#0"]')).toHaveAttribute("draggable", "false");
+  const source = grid.locator('[data-session="g1:s1#0"]');
   await expect(source).toHaveAttribute("draggable", "true");
   expect(calls.filter((call) => call.path.endsWith("/edits")).length).toBe(1);
   await source.dragTo(grid.getByRole("gridcell", { name: /Martes 07:00: libre/ }));
@@ -853,6 +853,30 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   await page.keyboard.press("Enter");
   await expect(page.locator("p[role=alert]")).toContainText("el docente no está disponible");
   await expect(grid).toBeVisible();
+});
+
+test("weekly calendar: sessions that start in the same cell are all shown and each conflict is marked", async ({ page }) => {
+  const periodId = id(230), draftId = id(231), shift = id(232);
+  const one = { requirementId: "g1:s1", occurrence: 0, blockIds: ["b1"], spaceId: id(233), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(234), groupIds: [id(235)] };
+  const two = { ...one, requirementId: "g1:s2", subject: "Historia", space: "A-102" };
+  const detail = { id: draftId, name: "Borrador S", status: "draft", revision: 1, parentId: null, assignments: 2, stale: false, validation: null, createdAt: "2027-01-02T10:00:00Z", publishedAt: null, assignmentList: [one, two], blocks: [{ id: "b1", shiftId: shift, weekday: 1, start: 420, end: 470 }, { id: "b2", shiftId: shift, weekday: 1, start: 470, end: 520 }], spaces: [{ id: id(233), code: "A-101", kind: "classroom" }], changes: [] };
+  await mockApi(page, (request, route) => {
+    if (request.path === "me/structure-scope") return json(route, 200, scope);
+    if (request.path.endsWith("/academic/planning")) return json(route, 200, { planning: { periods: [{ id: periodId, code: "2027-A", name: "A" }] } });
+    if (request.path.endsWith("/versions") && request.method === "GET") return json(route, 200, { versions: [{ ...detail, assignmentList: undefined }] });
+    if (request.path.endsWith("/jobs") && request.method === "GET") return json(route, 200, { jobs: [] });
+    if (request.path.endsWith("/validation")) return json(route, 200, { validation: { valid: false, complete: true, placed: 2, expected: 2, warnings: [], violations: [{ code: "group_overlap", entity: id(235), first: "g1:s1#0", second: "g1:s2#0" }] } });
+    if (request.path.endsWith(`/versions/${draftId}`)) return json(route, 200, { version: detail });
+    if (request.path.includes("/published")) return json(route, 200, { published: null });
+    return json(route, 404, {});
+  });
+  await page.goto("/configuracion/versiones");
+  await page.getByRole("button", { name: "Abrir Borrador S" }).click();
+  const cell = page.getByRole("grid").getByRole("gridcell", { name: /Lunes 07:00/ });
+  await expect(cell).toContainText("Matemáticas");
+  await expect(cell).toContainText("Historia");
+  await expect(cell).toHaveAccessibleName(/Matemáticas 1A sesión 1.*conflicto: el grupo ya tiene otra sesión a esa hora \| Historia 1A sesión 1.*conflicto: el grupo ya tiene otra sesión a esa hora/);
+  await expect(page.getByTestId("calendar-summary")).toContainText("2 sesión(es) con conflicto");
 });
 
 test("a viewer without edit permission is shown only the published schedule", async ({ page }) => {
