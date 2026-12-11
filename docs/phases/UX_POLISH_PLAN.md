@@ -1,0 +1,20 @@
+# Pulido de pantallas y flujos (plan, candidato)
+
+Origen: `UI_UX_DESIGN_SYSTEM.md` (objetivo WCAG 2.2 AA propuesto; pruebas de teclado, lector y contraste; estados loading/empty/error/forbidden; prevención de doble envío). No es una fase del plan maestro ni depende de datos de una escuela. Todo es candidato hasta aprobación expresa del propietario.
+
+## Método
+Auditoría automática con axe sobre **todas** las pantallas (26 rutas) en tema claro y oscuro, en estado vacío (una institución y nada más), más pantallas de error (sesión cerrada, servicio no disponible) y una pasada a 360 px. Los hallazgos se corrigieron en la interfaz; las pruebas quedaron como barrera.
+
+## Hallazgos corregidos
+1. **Ninguna página tenía `<title>`** (WCAG 2.4.2): título por defecto y plantilla «%s · VINCLEA» en el layout raíz y un título por ruta.
+2. **Contraste insuficiente** del texto de las alertas de error en tema claro (WCAG 1.4.3): token `--destructive` más oscuro y sin transparencia en el texto de la alerta.
+3. **Sin enlace para saltar la navegación** (WCAG 2.4.1): «Saltar al contenido» como primer punto de tabulación, visible al enfocarse, que lleva al `main`.
+4. **La navegación no indicaba la página actual**: `aria-current="page"` y subrayado (no solo color).
+
+## Pruebas (`tests/e2e/`)
+- `a11y.spec.ts`: 26 rutas × 2 temas sin violaciones WCAG 2.2 AA; pantallas de error; sin desbordamiento horizontal a 360 px, un solo `h1`, `lang="es"` y título no vacío.
+- `ux.spec.ts`: salto de navegación con teclado (configuración y plataforma), marca de página actual, exportación solo con teclado y sin envío doble mientras corre, y llegada al inicio de sesión desde el mensaje de error con teclado.
+- Dependencia nueva (solo desarrollo): `@axe-core/playwright` (motor estándar de accesibilidad; la especificación pide WCAG 2.2 AA y no había forma automática de comprobarlo).
+
+## Límites
+Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una revisión manual con lector de pantalla ni pruebas con usuarios. Las pantallas se auditaron en estado vacío/error con la API simulada; los estados con datos (tablas, calendario, formularios largos) solo los cubren las pruebas funcionales existentes. Pendiente: revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
