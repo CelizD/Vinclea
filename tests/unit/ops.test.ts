@@ -42,12 +42,15 @@ describe("F13 metrics", () => {
     metrics.record("GET", "/api/v1/public/schedules/:token", 200, 700);
     metrics.record("POST", 'unmatched"\n', 500, 3);
     metrics.rateLimited("public");
+    metrics.storeFallback();
+    metrics.storeFallback();
     const text = metrics.render(Date.now() + 5000);
     expect(text).toContain('vinclea_http_requests_total{method="GET",route="/api/v1/public/schedules/:token",status="4xx"} 1');
     expect(text).toContain('vinclea_http_requests_total{method="GET",route="/api/v1/public/schedules/:token",status="2xx"} 1');
     expect(text).toContain('vinclea_http_request_duration_ms_bucket{method="GET",route="/api/v1/public/schedules/:token",le="25"} 1');
     expect(text).toContain('vinclea_http_request_duration_ms_bucket{method="GET",route="/api/v1/public/schedules/:token",le="+Inf"} 2');
     expect(text).toContain('vinclea_rate_limited_total{policy="public"} 1');
+    expect(text).toContain("vinclea_rate_limit_store_fallbacks_total 2");
     expect(text).toMatch(/vinclea_process_uptime_seconds [0-9]+/);
     // A hostile label cannot break the exposition format.
     expect(text).not.toContain('unmatched"');

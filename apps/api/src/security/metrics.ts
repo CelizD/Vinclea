@@ -7,6 +7,7 @@ export class Metrics {
   private readonly requests = new Map<string, number>();
   private readonly durations = new Map<string, Series>();
   private readonly limited = new Map<string, number>();
+  private storeFallbacks = 0;
   private readonly started = Date.now();
 
   record(method: string, route: string, status: number, ms: number) {
@@ -18,6 +19,9 @@ export class Metrics {
     BUCKETS_MS.forEach((limit, index) => { if (ms <= limit) series.buckets[index] += 1; });
     this.durations.set(durationKey, series);
   }
+
+  /** The shared limiter store failed and the local limiter judged the request instead. */
+  storeFallback() { this.storeFallbacks += 1; }
 
   rateLimited(policy: string) { this.limited.set(policy, (this.limited.get(policy) ?? 0) + 1); }
 
@@ -40,6 +44,8 @@ export class Metrics {
     }
     lines.push("# HELP vinclea_rate_limited_total Requests refused by the rate limiter.", "# TYPE vinclea_rate_limited_total counter");
     for (const [policy, value] of [...this.limited].sort()) lines.push(`vinclea_rate_limited_total{policy="${label(policy)}"} ${value}`);
+    lines.push("# HELP vinclea_rate_limit_store_fallbacks_total Requests judged locally because the shared limiter store failed.", "# TYPE vinclea_rate_limit_store_fallbacks_total counter",
+      `vinclea_rate_limit_store_fallbacks_total ${this.storeFallbacks}`);
     lines.push("# HELP vinclea_process_uptime_seconds Seconds since the API process started.", "# TYPE vinclea_process_uptime_seconds gauge",
       `vinclea_process_uptime_seconds ${Math.floor((now - this.started) / 1000)}`);
     return lines.join("\n") + "\n";

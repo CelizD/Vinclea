@@ -190,3 +190,11 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | RF-10.05 exportación al terminar el servicio | `export_institution_data`, `POST /institutions/:tenantId/export`, `/configuracion/exportacion`; `institution-export.sql`, bloque HTTP y e2e | Implementado (candidato): JSON único, autorizado, aislado y auditado |
 | Disponible con suscripción suspendida/cancelada | caso cancelado en `institution-export.sql` | Implementado (candidato) |
 | Política de retención, formato definitivo, cifrado, exportación asistida por plataforma | — | Diferido (decisión del propietario pendiente) |
+
+## Avance endurecimiento técnico (ver HARDENING_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| SECURITY: límites de tasa compartidos entre instancias | `shared-limiter.ts`; `shared-limiter.test.ts`, `rate-limit-redis.test.mjs` (Redis real, CI) | Implementado (candidato); degrada a local si Redis falla |
+| SECURITY: CSP sin `unsafe-inline` en scripts | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras | Implementado (candidato); estilos conservan `unsafe-inline` |
+| TESTING: rendimiento de rutas con base de datos | `load-baseline.mjs` `measure` + bloque en `browser-session.test.mjs` | Parcial: mide y no impone SLA; solo lecturas |

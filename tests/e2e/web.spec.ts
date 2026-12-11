@@ -65,7 +65,13 @@ test("pages are served with hardening headers and the portal never leaks its URL
   const headers = page.headers();
   expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(headers["content-security-policy"]).toContain("object-src 'none'");
-  expect(headers["content-security-policy"]).not.toMatch(/script-src[^;]*\*|unsafe-eval/);
+  expect(headers["content-security-policy"]).not.toMatch(/script-src[^;]*\*|unsafe-eval|script-src[^;]*unsafe-inline/);
+  const nonce = /script-src[^;]*'nonce-([A-Za-z0-9+/=]+)'/.exec(headers["content-security-policy"])?.[1];
+  expect(nonce).toBeTruthy();
+  const html = await page.text();
+  expect(html).toContain(`nonce="${nonce}"`);
+  const again = (await request.get("/login")).headers()["content-security-policy"];
+  expect(again).not.toContain(`'nonce-${nonce}'`);
   expect(headers["x-frame-options"]).toBe("DENY");
   expect(headers["x-content-type-options"]).toBe("nosniff");
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");

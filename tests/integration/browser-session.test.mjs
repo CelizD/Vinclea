@@ -5,6 +5,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { URL, URLSearchParams } from "node:url";
+import { measure, hasFailures } from "../performance/load-baseline.mjs";
 import main from "../../apps/api/dist/main.js";
 import auth from "../../apps/api/dist/auth/http.js";
 import database from "../../packages/database/dist/index.js";
@@ -1420,6 +1421,17 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
         assert.equal(replay.link, null);
         assert.equal((await createLink({ ...groupBody, showTeacher: true }, "f10-g1")).status, 409);
         const publicOf = (token, headers = {}) => fetch(`${base}/api/v1/public/schedules/${token}`, { headers });
+        // Hardening: informal load over routes that reach PostgreSQL (public portal read, authenticated reads). Measures and reports; no SLA; nothing may answer 5xx.
+        {
+          const campusPath = `/api/v1/institutions/${fixture(2)}/portal/campuses/${fixture(4)}/periods/${periodC.id}/shares`;
+          const versionsPath = `/api/v1/institutions/${fixture(2)}/scheduling/campuses/${fixture(4)}/periods/${periodC.id}/versions`;
+          const publicReport = await measure({ base, paths: [`/api/v1/public/schedules/${groupLink.link.token}`], concurrency: 8, durationMs: 1500 });
+          const sessionReport = await measure({ base, paths: [campusPath, versionsPath], headers: { cookie: elevatedCookie }, concurrency: 8, durationMs: 1500 });
+          const report = [...publicReport, ...sessionReport];
+          process.stdout.write("# load (informal, no SLA): " + JSON.stringify(report.map(({ path, requests, rps, p50Ms, p95Ms, p99Ms, statuses }) => ({ path, requests, rps, p50Ms, p95Ms, p99Ms, statuses }))) + "\n");
+          assert.equal(hasFailures(report), false, "a database-backed route answered 5xx or failed under load: " + JSON.stringify(report));
+          assert.ok(report.every((item) => Object.keys(item.statuses).every((status) => status === "200")), "unexpected statuses: " + JSON.stringify(report.map((item) => item.statuses)));
+        }
         const opened = await publicOf(groupLink.link.token);
         assert.equal(opened.status, 200);
         for (const [name, value] of [["cache-control", "no-store"], ["referrer-policy", "no-referrer"], ["x-robots-tag", "noindex, nofollow"], ["x-content-type-options", "nosniff"]]) assert.equal(opened.headers.get(name), value);
