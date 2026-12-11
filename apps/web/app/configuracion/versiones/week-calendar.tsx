@@ -23,7 +23,7 @@ export function runStartingAt(blocks: Block[], first: Block, size: number): stri
 /**
  * Weekly calendar of a draft (UI spec: drag and drop with a keyboard/form alternative). It is a grid operated with the
  * arrow keys: Enter or Space on a session picks it up, the arrows choose the destination, Enter or Space drops it and
- * Escape cancels. A click does the same, so no pointer drag is required. The server validator still decides: this component
+ * Escape cancels. A click does the same and the pointer can also drag a session onto a cell (HTML5 drag and drop; touch screens use the click flow). The server validator still decides: this component
  * only proposes a `move` edit and the page shows the validator's verdict without losing context.
  */
 export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pending }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void; conflicts: ReadonlyMap<string, string[]>; pending: number | null }) {
@@ -35,6 +35,7 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
   const [held, setHeld] = useState<string | null>(null);
   const [cursor, setCursor] = useState<{ day: number; start: number } | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [over, setOver] = useState<string | null>(null);
   const wantFocus = useRef(false);
   const root = useRef<HTMLTableElement>(null);
 
@@ -68,10 +69,16 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
     if (!heldRow || !target) return;
     const blockIds = runStartingAt(blocks, target, heldRow.blockIds.length);
     if (!blockIds) { setAnnouncement(`No cabe una sesión de ${heldRow.blockIds.length} bloque(s) a partir de ${DAYS[day]} ${hhmm(start)}. Elige otra celda o pulsa Escape.`); return; }
+    if (blockIds.join(",") === heldRow.blockIds.join(",")) { setAnnouncement(`${labelOf(heldRow)} ya está en ${DAYS[day]} ${hhmm(start)}; nada cambió.`); setHeld(null); return; }
     setAnnouncement(`Se propuso mover ${labelOf(heldRow)} a ${DAYS[day]} ${hhmm(start)}; el validador decide si se guarda.`);
     onMove({ op: "move", requirementId: heldRow.requirementId, occurrence: heldRow.occurrence, blockIds, spaceId: heldRow.spaceId });
     setHeld(null);
   }
+
+  const fits = (day: number, start: number) => {
+    const target = blockAt.get(`${day}|${start}`);
+    return Boolean(heldRow && target && runStartingAt(blocks, target, heldRow.blockIds.length));
+  };
 
   function activate(day: number, start: number) {
     const row = sessionAt.get(`${day}|${start}`);
@@ -111,7 +118,7 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
           </select></label>}
       </div>
       <p className="text-xs text-muted-foreground">
-        {editable ? "Para mover una sesión sin arrastrar: ubícate en ella con las flechas, pulsa Enter o Espacio para tomarla, elige la celda destino con las flechas y pulsa Enter para soltarla (Escape cancela). También puedes hacer clic en la sesión y luego en el destino. " : "Esta versión no se edita; el calendario es de consulta. "}
+        {editable ? "Para mover una sesión sin arrastrar: ubícate en ella con las flechas, pulsa Enter o Espacio para tomarla, elige la celda destino con las flechas y pulsa Enter para soltarla (Escape cancela). También puedes arrastrar la sesión con el puntero hasta el destino o hacer clic en la sesión y luego en el destino. " : "Esta versión no se edita; el calendario es de consulta. "}
         El validador revisa el movimiento antes de guardarlo. Leyenda: «⚠» sesión en conflicto según el validador (se indica el motivo); «bloqueada» no se puede mover.
       </p>
       <p className="text-sm" data-testid="calendar-summary">
@@ -138,7 +145,13 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
                     <td key={day} role="gridcell" data-cell={`${day}|${start}`} tabIndex={isActive ? 0 : -1} aria-selected={isHeld}
                       aria-label={`${DAYS[day]} ${hhmm(start)}: ${description}`}
                       onKeyDown={(event) => onKey(event, day, start)} onFocus={() => setCursor({ day, start })} onClick={() => activate(day, start)}
-                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${problems ? "border-2 border-destructive " : ""}${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""}`}>
+                      draggable={Boolean(editable && row && !row.locked)}
+                      onDragStart={(event) => { if (!row) return; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", keyOf(row)); setHeld(keyOf(row)); setAnnouncement(`Arrastrando ${labelOf(row)}.`); }}
+                      onDragOver={(event) => { if (!heldRow) return; event.preventDefault(); event.dataTransfer.dropEffect = fits(day, start) ? "move" : "none"; setOver(`${day}|${start}`); }}
+                      onDragLeave={() => setOver((current) => (current === `${day}|${start}` ? null : current))}
+                      onDrop={(event) => { event.preventDefault(); setOver(null); drop(day, start); }}
+                      onDragEnd={() => { setOver(null); setHeld(null); }}
+                      className={`h-12 min-w-24 cursor-pointer border p-1 align-top focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${problems ? "border-2 border-destructive " : ""}${isHeld ? "bg-primary/20" : heldRow && !row ? "hover:bg-primary/10" : ""} ${over === `${day}|${start}` ? (fits(day, start) ? "outline outline-2 outline-primary" : "cursor-not-allowed outline outline-2 outline-dashed outline-destructive") : ""}`}>
                       {row && <span aria-hidden="true"><strong>{row.subject}</strong> {row.groups.join(", ")}<br />{row.space}{row.locked ? " · bloqueada" : ""}{problems ? <><br /><span className="font-semibold text-destructive">⚠ {problems.join("; ")}</span></> : null}</span>}
                     </td>
                   );

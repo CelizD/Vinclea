@@ -784,7 +784,7 @@ test("schedule versions: drafts come from a valid job, edits are validated, publ
   await expect(page.getByRole("list", { name: "Horario publicado" })).toContainText("Matemáticas");
 });
 
-test("weekly calendar: a session can be moved with the keyboard alone, Escape cancels, locked sessions stay put and the validator's refusal keeps the context", async ({ page }) => {
+test("weekly calendar: a session can be moved with the keyboard alone or by dragging, Escape cancels, locked sessions stay put and the validator's refusal keeps the context", async ({ page }) => {
   const periodId = id(220), draftId = id(221), shift = id(222);
   const row = { requirementId: "g1:s1", occurrence: 0, blockIds: ["b1"], spaceId: id(223), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(224), groupIds: [id(225)] };
   const locked = { ...row, requirementId: "g1:s2", blockIds: ["b2"], locked: true, start: 470, end: 520, subject: "Historia" };
@@ -837,6 +837,14 @@ test("weekly calendar: a session can be moved with the keyboard alone, Escape ca
   await page.keyboard.press("Enter");
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(1);
   expect(calls.find((call) => call.path.endsWith("/edits"))?.body).toMatchObject({ expectedRevision: 5, edits: [{ op: "move", requirementId: "g1:s1", occurrence: 0, blockIds: ["b3"], spaceId: id(223) }] });
+  // Pointer: a free session is draggable, a locked one is not; dropping on another cell sends one move.
+  await expect(grid.getByRole("gridcell", { name: /Lunes 07:50: Historia/ })).toHaveAttribute("draggable", "false");
+  const source = grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ });
+  await expect(source).toHaveAttribute("draggable", "true");
+  expect(calls.filter((call) => call.path.endsWith("/edits")).length).toBe(1);
+  await source.dragTo(grid.getByRole("gridcell", { name: /Martes 07:00: libre/ }));
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(2);
+  expect(calls.filter((call) => call.path.endsWith("/edits"))[1].body).toMatchObject({ expectedRevision: 5, edits: [{ op: "move", requirementId: "g1:s1", blockIds: ["b3"], spaceId: id(223) }] });
   // The validator's refusal is explained and the calendar stays on screen.
   await grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ }).focus();
   await page.keyboard.press("Enter");
