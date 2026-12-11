@@ -198,3 +198,12 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | SECURITY: límites de tasa compartidos entre instancias | `shared-limiter.ts`; `shared-limiter.test.ts`, `rate-limit-redis.test.mjs` (Redis real, CI) | Implementado (candidato); degrada a local si Redis falla |
 | SECURITY: CSP sin `unsafe-inline` en scripts | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras | Implementado (candidato); estilos conservan `unsafe-inline` |
 | TESTING: rendimiento de rutas con base de datos | `load-baseline.mjs` `measure` + bloque en `browser-session.test.mjs` | Parcial: mide y no impone SLA; solo lecturas |
+
+## Avance pulido de pantallas y flujos (ver UX_POLISH_PLAN.md)
+
+| Requisito | Evidencia | Estado |
+|-----------|-----------|--------|
+| UI/UX: WCAG 2.2 AA propuesto, contraste, teclado | `a11y.spec.ts` (axe, 26 rutas × 2 temas), `ux.spec.ts` | Implementado (candidato); automático y parcial, sin revisión con lector de pantalla |
+| UI/UX: estados vacío/error/forbidden | pantallas de error en `a11y.spec.ts`; `structure.spec.ts` | Parcial: sin auditoría de estados con datos |
+| UI/UX: prevención de doble envío | exportación en `ux.spec.ts`; formularios de creación con clave idempotente | Parcial |
+| UI/UX: móvil sin desbordamiento | pasada a 360 px en `a11y.spec.ts` | Implementado (candidato) |
