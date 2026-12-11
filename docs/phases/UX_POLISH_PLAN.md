@@ -29,4 +29,13 @@ Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una r
 - El movimiento se envía como una edición `move` con `expectedRevision`; el validador del servidor decide, y su rechazo se muestra sin perder el contexto. El espacio se conserva (el cambio de espacio sigue en el formulario «Mover»).
 - Los anuncios van en una región `role="status"` `aria-live="polite"`.
 
-Pendiente: arrastre con puntero (opcional), revisión manual con lector de pantalla, vista de conflictos y pendientes sobre la rejilla. Todo candidato hasta aprobación expresa.
+### Conflictos y pendientes sobre la rejilla (candidato)
+
+Al abrir un borrador (y cada vez que cambia su revisión) la página consulta la validación existente (`GET …/versions/:id/validation`, sin cambios de API) y la dibuja en el calendario:
+
+- Cada sesión nombrada por una violación (`entity`, o `first`/`second` en traslapes de docente, grupo o espacio) se marca con «⚠», borde destacado y el motivo en texto (no solo color); el motivo también va en el `aria-label` de la celda.
+- Un resumen indica cuántas sesiones tienen conflicto y cuántas faltan por colocar (`expected − placed`); no se afirma cuáles faltan porque el validador solo informa la cantidad.
+- El validador devuelve como máximo 50 violaciones: con más, algunas sesiones en conflicto podrían no marcarse; el botón «Validar» sigue siendo la verificación explícita y la publicación sigue bloqueada por el servidor.
+- Si la consulta falla, el calendario no muestra marcas ni error (el botón «Validar» explica el fallo).
+
+Pendiente: arrastre con puntero (opcional), revisión manual con lector de pantalla, lista de sesiones sin colocar por nombre (requiere ampliar la API). Todo candidato hasta aprobación expresa.
