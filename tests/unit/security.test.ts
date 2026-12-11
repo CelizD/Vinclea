@@ -52,7 +52,7 @@ describe("F12 rate limiting", () => {
 });
 
 describe("F12 security middleware", () => {
-  function run(handler: ReturnType<typeof securityMiddleware>, request: { method?: string; path?: string; headers?: Record<string, string>; route?: string }) {
+  async function run(handler: ReturnType<typeof securityMiddleware>, request: { method?: string; path?: string; headers?: Record<string, string>; route?: string }) {
     const headers: Record<string, string> = {};
     let finish: () => void = () => undefined;
     let status = 200, body: unknown, passed = false;
@@ -63,14 +63,14 @@ describe("F12 security middleware", () => {
       status: (code: number) => { status = code; return { json: (value: unknown) => { body = value; finish(); } }; },
     };
     const req = { method: request.method ?? "GET", path: request.path ?? "/", baseUrl: "", route: request.route ? { path: request.route } : undefined, headers: request.headers ?? {}, socket: { remoteAddress: "10.0.0.1" } };
-    handler(req, res, () => { passed = true; finish(); });
+    await handler(req, res, () => { passed = true; finish(); });
     return { headers, status, body, passed };
   }
 
-  it("adds a request id, safe headers, and logs only the route pattern", () => {
+  it("adds a request id, safe headers, and logs only the route pattern", async () => {
     const lines: string[] = [];
     const handler = securityMiddleware({ log: (line) => lines.push(line), now: () => 1_700_000_000_000 });
-    const result = run(handler, { path: "/api/v1/public/schedules/SECRETTOKENSECRETTOKEN", route: "/api/v1/public/schedules/:token", headers: { cookie: "vinclea_session=ABC", authorization: "Bearer XYZ" } });
+    const result = await run(handler, { path: "/api/v1/public/schedules/SECRETTOKENSECRETTOKEN", route: "/api/v1/public/schedules/:token", headers: { cookie: "vinclea_session=ABC", authorization: "Bearer XYZ" } });
     expect(result.passed).toBe(true);
     expect(result.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
     expect(result.headers["x-content-type-options"]).toBe("nosniff");
@@ -79,31 +79,31 @@ describe("F12 security middleware", () => {
     expect(log).toContain("/api/v1/public/schedules/:token");
     for (const secret of ["SECRETTOKEN", "ABC", "XYZ", "vinclea_session", "Bearer"]) expect(log).not.toContain(secret);
   });
-  it("keeps a well-formed inbound request id and replaces a hostile one", () => {
+  it("keeps a well-formed inbound request id and replaces a hostile one", async () => {
     const handler = securityMiddleware({ log: () => undefined });
-    expect(run(handler, { headers: { "x-request-id": "abc12345-ok" } }).headers["x-request-id"]).toBe("abc12345-ok");
-    expect(run(handler, { headers: { "x-request-id": "bad id\r\nInjected: 1" } }).headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await run(handler, { headers: { "x-request-id": "abc12345-ok" } })).headers["x-request-id"]).toBe("abc12345-ok");
+    expect((await run(handler, { headers: { "x-request-id": "bad id\r\nInjected: 1" } })).headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it("answers 429 with Retry-After once a caller exceeds its policy, and only that caller", () => {
+  it("answers 429 with Retry-After once a caller exceeds its policy, and only that caller", async () => {
     const handler = securityMiddleware({ log: () => undefined, policies: { public: { limit: 2, windowMs: 60_000 } }, now: () => 1_000_000 });
     const path = "/api/v1/public/schedules/x";
-    expect(run(handler, { path }).passed).toBe(true);
-    expect(run(handler, { path }).passed).toBe(true);
-    const denied = run(handler, { path });
+    expect((await run(handler, { path })).passed).toBe(true);
+    expect((await run(handler, { path })).passed).toBe(true);
+    const denied = await run(handler, { path });
     expect(denied.status).toBe(429);
     expect(denied.passed).toBe(false);
     expect(Number(denied.headers["retry-after"])).toBeGreaterThanOrEqual(1);
     expect(denied.headers["cache-control"]).toBe("no-store");
-    expect(run(handler, { path, headers: { "x-forwarded-for": "198.51.100.7" } }).passed).toBe(true);
+    expect((await run(handler, { path, headers: { "x-forwarded-for": "198.51.100.7" } })).passed).toBe(true);
     // Other classes and health are unaffected.
-    expect(run(handler, { path: "/api/health" }).passed).toBe(true);
-    expect(run(handler, { path: "/api/v1/me/structure-scope" }).passed).toBe(true);
+    expect((await run(handler, { path: "/api/health" })).passed).toBe(true);
+    expect((await run(handler, { path: "/api/v1/me/structure-scope" })).passed).toBe(true);
   });
-  it("scales limits without ever disabling them", () => {
+  it("scales limits without ever disabling them", async () => {
     const handler = securityMiddleware({ log: () => undefined, policies: { write: { limit: 1, windowMs: 60_000 } }, scale: 2, now: () => 5_000_000 });
     const request = { method: "POST", path: "/api/v1/x", headers: { cookie: "s=1" } };
-    expect(run(handler, request).passed).toBe(true);
-    expect(run(handler, request).passed).toBe(true);
-    expect(run(handler, request).status).toBe(429);
+    expect((await run(handler, request)).passed).toBe(true);
+    expect((await run(handler, request)).passed).toBe(true);
+    expect((await run(handler, request)).status).toBe(429);
   });
 });

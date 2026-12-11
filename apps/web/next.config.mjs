@@ -7,14 +7,9 @@ if (!["http:", "https:"].includes(apiOrigin.protocol) ||
   throw new Error("API_URL must be an HTTP(S) origin");
 }
 
-// F12: browser hardening. The inline allowances are required by Next.js bootstrap scripts and styles (a nonce-based policy is
-// deferred); everything else is closed: no framing, no plugins, no foreign origins, same-origin API only.
-const csp = [
-  "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:",
-  "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
-].join("; ");
+// F12: browser hardening. The Content-Security-Policy is per request (nonce) and set in middleware.ts; everything else is static here:
+// no framing, no plugins, no foreign origins, same-origin API only.
 const common = [
-  { key: "Content-Security-Policy", value: csp },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },

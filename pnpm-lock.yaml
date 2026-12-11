@@ -54,6 +54,9 @@ importers:
       '@vinclea/database':
         specifier: workspace:*
         version: link:../../packages/database
+      ioredis:
+        specifier: 5.11.1
+        version: 5.11.1
       openid-client:
         specifier: 6.9.1
         version: 6.9.1
