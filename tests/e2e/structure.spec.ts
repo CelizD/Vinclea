@@ -850,6 +850,23 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   await source.dragTo(grid.getByRole("gridcell", { name: /Martes 07:00: libre/ }));
   await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(2);
   expect(calls.filter((call) => call.path.endsWith("/edits"))[1].body).toMatchObject({ expectedRevision: 5, edits: [{ op: "move", requirementId: "g1:s1", blockIds: ["b3"], spaceId: id(223) }] });
+  // Pending sessions: "Colocar" picks one up with the keyboard (focus returns to the grid), the destination is chosen with the arrows and one `place` edit is sent with the chosen space.
+  await grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ }).focus();
+  await page.getByRole("button", { name: /^Colocar Física · 1A · Marta · sesión 2 · 2 bloque\(s\)/ }).click();
+  await expect(page.getByText("Tomaste Física 1A sesión 2")).toBeVisible();
+  await expect(grid.getByRole("gridcell", { name: /Lunes 07:00/ })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(3);
+  expect(calls.filter((call) => call.path.endsWith("/edits"))[2].body).toMatchObject({ expectedRevision: 5, edits: [{ op: "place", requirementId: "g1:s3", occurrence: 1, blockIds: ["b3", "b4"], spaceId: id(223) }] });
+  // Pointer: dragging the pending item onto a cell where its two blocks do not fit is not accepted (no drop, nothing sent); onto a cell where they fit it sends the place edit.
+  const pendingItem = page.locator('[data-pending="pending:g1:s3#1"]');
+  await pendingItem.dragTo(grid.getByRole("gridcell", { name: /Martes 07:50/ }), { sourcePosition: { x: 10, y: 8 } });
+  await page.waitForTimeout(300);
+  expect(calls.filter((call) => call.path.endsWith("/edits")).length).toBe(3);
+  await pendingItem.dragTo(grid.getByRole("gridcell", { name: /Martes 07:00/ }), { sourcePosition: { x: 10, y: 8 } });
+  await expect.poll(() => calls.filter((call) => call.path.endsWith("/edits")).length).toBe(4);
+  expect(calls.filter((call) => call.path.endsWith("/edits"))[3].body).toMatchObject({ edits: [{ op: "place", requirementId: "g1:s3", occurrence: 1, blockIds: ["b3", "b4"] }] });
   // The validator's refusal is explained and the calendar stays on screen.
   await grid.getByRole("gridcell", { name: /Lunes 07:00: Matemáticas/ }).focus();
   await page.keyboard.press("Enter");

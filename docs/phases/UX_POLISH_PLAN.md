@@ -21,7 +21,11 @@ Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una r
 
 El detalle de una versión (`GET …/versions/:id`) trae ahora `pending`: migración `20261212010000_schedule_pending` (función de solo lectura `schedule_pending_json`, enganchada a `read_schedule_version`; sin cambios de datos). Una sesión está pendiente si el snapshot de la versión la exige y no tiene asignación; también se listan las materias de grupos sin docente (`unscheduled`, motivo `unassigned`), que nunca llegan a ser requisito y hacen el horario incompleto. Máximo 200 elementos con el total exacto. El calendario las muestra («Sesiones por colocar»: materia · grupo · docente · número de sesión · bloques; «Sin asignación»). Quitar una sesión la devuelve a la lista; colocarla de vuelta la saca. Pruebas: `schedule-versions.sql`, prueba HTTP y e2e del calendario.
 
-Pendiente: colocar una sesión pendiente desde el calendario (la API ya admite la edición `place`), revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
+### Colocar sesiones pendientes desde el calendario (candidato)
+
+Cada sesión de «Sesiones por colocar» tiene el botón «Colocar» (o se arrastra con el puntero). Con el teclado: «Colocar» la toma y devuelve el foco a la rejilla, las flechas eligen la celda destino, Enter la suelta y Escape cancela; el clic en la celda también la suelta. Se envía una edición `place` (ya existente en la API) con `expectedRevision`, los bloques consecutivos del mismo turno que empiezan en esa celda y el **espacio elegido** en el selector «Espacio para las sesiones que coloques» (por defecto el primero activo): el cliente solo propone, el validador del servidor decide (tipo, capacidad, disponibilidad, traslapes) y su rechazo se muestra sin perder contexto. Con el puntero, una celda donde no caben los bloques no acepta el soltar (cursor «no permitido») y no se envía nada. No hay sugerencia automática de celda ni de espacio. Pruebas: e2e del calendario (teclado y puntero, axe).
+
+Pendiente: revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
 
 ## Calendario semanal con alternativa de teclado (candidato)
 
