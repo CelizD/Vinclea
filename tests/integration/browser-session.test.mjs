@@ -827,6 +827,22 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(6)}/structure`)).status, 403);
       assert.equal((await get(`/institutions/not-a-uuid/campuses/${fixture(4)}/structure`)).status, 422);
       assert.equal((await get(`/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, "")).status, 401);
+      // Hardening: a quota per institution. Only requests the database authorized are charged, so strangers cannot burn another institution's quota.
+      {
+        const quotaApp = await main.createApp(runtime, { log: () => undefined }, { API_TENANT_RATE_LIMIT: "3" });
+        try {
+          await quotaApp.listen(0, "127.0.0.1");
+          const quotaRoot = await quotaApp.getUrl();
+          const read = (tenant, session = elevatedCookie) => fetch(`${quotaRoot}/api/v1/institutions/${tenant}/campuses/${fixture(4)}/structure`, { headers: session ? { cookie: session } : {} });
+          for (let i = 0; i < 4; i++) assert.equal((await read(fixture(2), "")).status, 401); // unauthenticated: not charged
+          for (let i = 0; i < 3; i++) assert.equal((await read(fixture(2))).status, 200);
+          const over = await read(fixture(2));
+          assert.equal(over.status, 429);
+          assert.equal((await over.json()).statusCode, 429);
+          assert.equal((await read(fixture(3))).status, 403); // another institution is neither limited nor charged by this one
+          assert.equal((await read(fixture(3))).status, 403);
+        } finally { await quotaApp.close(); }
+      }
       const catalog = await get(`/institutions/${fixture(2)}/academic/catalog`);
       assert.equal(catalog.status, 200);
       assert.deepEqual((await catalog.json()).levels.map((l) => l.code), ["PRIM"]);

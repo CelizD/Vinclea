@@ -7,6 +7,8 @@ import { createHash } from "node:crypto";
  */
 export type Policy = { limit: number; windowMs: number };
 export type PolicyName = "public" | "auth" | "write" | "read";
+/** Per-institution quota (candidate value, adjustable with API_TENANT_RATE_LIMIT; not one of the per-caller policies). */
+export const DEFAULT_TENANT_POLICY: Policy = { limit: 6000, windowMs: 60_000 };
 export const DEFAULT_POLICIES: Record<PolicyName, Policy> = {
   public: { limit: 60, windowMs: 60_000 },
   auth: { limit: 60, windowMs: 60_000 },
@@ -44,6 +46,17 @@ export class SlidingWindowLimiter {
       return { allowed: false, retryAfterSeconds: wait };
     }
     entry.count += 1;
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  /** Judges a key without counting the request (used where the count is charged later, after authorization). */
+  peek(key: string, policy: Policy, now: number): Verdict {
+    const entry = this.entries.get(key);
+    if (!entry) return { allowed: true, retryAfterSeconds: 0 };
+    const windowStart = now - (now % policy.windowMs);
+    const previous = windowStart === entry.windowStart ? entry.previous : windowStart - entry.windowStart === policy.windowMs ? entry.count : 0;
+    const count = windowStart === entry.windowStart ? entry.count : 0;
+    if (previous * (1 - (now - windowStart) / policy.windowMs) + count >= policy.limit) return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((windowStart + policy.windowMs - now) / 1000)) };
     return { allowed: true, retryAfterSeconds: 0 };
   }
 

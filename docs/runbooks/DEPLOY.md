@@ -16,5 +16,6 @@
 - `/internal/metrics` y el scheduler solo en red interna.
 - Secretos en el gestor del proveedor, nunca en Git ni en imágenes. `[PROVEEDOR]`
 - `API_RATE_LIMIT_SCALE` no se define en producción.
+- `API_TENANT_RATE_LIMIT` (opcional) fija las peticiones autorizadas por minuto por institución; el valor por defecto (6000) es un candidato sin datos reales de uso. Se mide con `vinclea_rate_limited_total{policy="tenant"}`.
 - Con más de una instancia de la API, definir `RATE_LIMIT_REDIS_URL` para que compartan los contadores; si Redis falla, cada instancia limita por su cuenta (`vinclea_rate_limit_store_fallbacks_total` en las métricas) y el límite nunca se apaga. Redis solo contiene resúmenes SHA-256 de las claves y caducan solos.
 - El web fija una CSP con nonce por petición (`apps/web/middleware.ts`): todas las páginas se renderizan por petición, así que ninguna capa intermedia (CDN, proxy) debe cachear el HTML ni quitar la cabecera `Content-Security-Policy`.

@@ -3,10 +3,12 @@ import { timingSafeEqual } from "node:crypto";
 import { Controller, Get, Header, Headers, Injectable, Module, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { authModuleOptions, createAuthRuntime } from "./auth/http";
+import { authModuleOptions, createAuthRuntime, TENANT_QUOTA } from "./auth/http";
 import { assertProductionConfig } from "./config";
 import { Metrics } from "./security/metrics";
-import { createRedisStore } from "./security/shared-limiter";
+import { createRedisStore, LocalStore } from "./security/shared-limiter";
+import { TenantQuota } from "./security/tenant-quota";
+import { DEFAULT_TENANT_POLICY } from "./security/rate-limit";
 import { securityMiddleware, type SecurityOptions } from "./security/middleware";
 
 @Controller("health")
@@ -32,6 +34,11 @@ export async function createApp(runtime = createAuthRuntime(), security: Securit
     const created = await createRedisStore(redisUrl, () => metrics.storeFallback());
     store = created.store; closeStore = created.close;
   }
+  // One store for the per-caller limits and the per-institution quota (shared across instances when Redis is configured).
+  store ??= new LocalStore();
+  const tenantLimit = Number(env.API_TENANT_RATE_LIMIT);
+  const scale = Number(env.API_RATE_LIMIT_SCALE) > 0 ? Number(env.API_RATE_LIMIT_SCALE) : 1;
+  const tenantQuota = new TenantQuota(store, { limit: Math.max(1, Math.floor((tenantLimit > 0 ? tenantLimit : DEFAULT_TENANT_POLICY.limit) * scale)), windowMs: DEFAULT_TENANT_POLICY.windowMs }, undefined, () => metrics.rateLimited("tenant"));
   /** Releases the shared-limiter connection when the application closes. */
   @Injectable()
   class LimiterLifecycle { async onModuleDestroy() { await closeStore?.(); } }
@@ -62,7 +69,7 @@ export async function createApp(runtime = createAuthRuntime(), security: Securit
       return metrics.render();
     }
   }
-  @Module({ ...auth, providers: [...(auth.providers ?? []), LimiterLifecycle], controllers: [HealthController, ReadyController, MetricsController, ...auth.controllers] })
+  @Module({ ...auth, providers: [...(auth.providers ?? []), LimiterLifecycle, { provide: TENANT_QUOTA, useValue: tenantQuota }], controllers: [HealthController, ReadyController, MetricsController, ...auth.controllers] })
   class AppModule {}
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { abortOnError: false, bodyParser: false });

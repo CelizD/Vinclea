@@ -18,5 +18,12 @@ Origen: deuda diferida de F12 y F13 (`FASE_12_ACCEPTANCE.md`, `FASE_13_ACCEPTANC
 ## 3. Carga sobre rutas con base de datos
 - `tests/performance/load-baseline.mjs` exporta `measure` (y admite `HEADERS` para sesión). El bloque de la prueba HTTP mide la lectura pública del portal y dos lecturas autenticadas contra PostgreSQL: **mide e informa, sin SLA**; exige cero 5xx y solo 200. Referencia local (informativa): ~1100–1200 peticiones/s, p95 ≈ 12 ms con 8 conexiones.
 
+## 4. Cuota por institución (candidato)
+- `apps/api/src/security/tenant-quota.ts`: una cuota por institución para que una no deje sin servicio a las demás (SECURITY_SPECIFICATION "rate limits por actor/tenant/IP"). Usa el mismo almacén que los límites por llamante (Redis compartido si `RATE_LIMIT_REDIS_URL`; si falla, local) mediante `peek` (mira sin contar) y `hit`.
+- **El id de institución de la URL lo elige el cliente**, así que no se cuenta antes de autorizar: un desconocido que nombrara otra institución podría agotar su cuota. Se cuenta solo cuando la base de datos autorizó la petición (`outcome: ok`) y se consulta antes de ejecutar el trabajo; sin sesión, 403 o 422 no consumen. Aplica a las lecturas y escrituras de `InstitutionStructureController` (`read`/`mutate`); responde 429 con `retryAfterSeconds` en el cuerpo (sin cabecera `Retry-After`).
+- Valor por defecto **candidato**: 6000 peticiones autorizadas por minuto por institución; ajustable con `API_TENANT_RATE_LIMIT` (y escalado por `API_RATE_LIMIT_SCALE` en pruebas de carga). Métrica: `vinclea_rate_limited_total{policy="tenant"}`.
+- Límites conocidos: peticiones simultáneas ya en curso pueden rebasar el tope un poco; no cubre los controladores de plataforma, invitaciones ni sesión (no son por institución).
+- Pruebas: `tenant-quota.test.ts` (peek gratis, aislamiento entre instituciones, almacén caído no bloquea, script Redis en modo consulta); prueba HTTP (4 peticiones sin sesión no cuentan, 3 autorizadas pasan, la cuarta da 429, otra institución no se ve afectada); `rate-limit-redis.test.mjs` sigue en verde con el script modificado.
+
 ## Diferido
-Escrituras bajo carga, pruebas de carga contra un entorno real, nonce para estilos, Redis Cluster/Sentinel probados, límite por inquilino, SLA.
+Escrituras bajo carga, pruebas de carga contra un entorno real, nonce para estilos (React/Tailwind emiten atributos `style`), Redis Cluster/Sentinel probados, SLA, valor definitivo de la cuota por institución (requiere datos reales de uso).
