@@ -1284,6 +1284,7 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.deepEqual(await (await sendV(`jobs/${jobC.id}/versions`, { name: "Propuesta 1" }, "f8-v1")).json(), draft);
       const detail = await readVersion(draft.id);
       assert.equal(detail.assignmentList.length, sessionsC);
+      assert.deepEqual({ total: detail.pending.total, items: detail.pending.items.length, unassigned: Array.isArray(detail.pending.unassigned) }, { total: 0, items: 0, unassigned: true }, "a complete draft names nothing pending");
       assert.equal(detail.blocks.length >= 10, true);
       assert.equal((await (await schedRead(`/periods/${periodC.id}/versions`)).json()).versions.length, 1);
       assert.equal((await schedRead(`/versions/${fixture(999)}`)).status, 404);

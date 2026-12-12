@@ -789,6 +789,7 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   const row = { requirementId: "g1:s1", occurrence: 0, blockIds: ["b1"], spaceId: id(223), locked: false, weekday: 1, start: 420, end: 470, subject: "Matemáticas", teacher: "Ana", space: "A-101", groups: ["1A"], teacherId: id(224), groupIds: [id(225)] };
   const locked = { ...row, requirementId: "g1:s2", blockIds: ["b2"], locked: true, start: 470, end: 520, subject: "Historia" };
   const detail = { id: draftId, name: "Borrador K", status: "draft", revision: 5, parentId: null, assignments: 2, stale: false, validation: null, createdAt: "2027-01-02T10:00:00Z", publishedAt: null, assignmentList: [row, locked],
+    pending: { total: 1, items: [{ requirementId: "g1:s3", occurrence: 1, blocksPerSession: 2, subject: "Física", teacher: "Marta", groups: ["1A"] }], unassigned: [{ group: "1B", subject: "Química", reason: "unassigned" }] },
     blocks: [{ id: "b1", shiftId: shift, weekday: 1, start: 420, end: 470 }, { id: "b2", shiftId: shift, weekday: 1, start: 470, end: 520 }, { id: "b3", shiftId: shift, weekday: 2, start: 420, end: 470 }, { id: "b4", shiftId: shift, weekday: 2, start: 470, end: 520 }], spaces: [{ id: id(223), code: "A-101", kind: "classroom" }], changes: [] };
   const calls = await mockApi(page, (request, route) => {
     if (request.path === "me/structure-scope") return json(route, 200, scope);
@@ -811,6 +812,10 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   // The validator's verdict is drawn on the grid: both overlapping sessions are marked with the reason, and pending sessions are counted.
   await expect(page.getByTestId("calendar-summary")).toContainText("2 sesión(es) con conflicto");
   await expect(page.getByTestId("calendar-summary")).toContainText("Faltan 1 sesión(es) por colocar");
+  // The pending sessions are named (subject, group, teacher, number and length) and so are the subjects that have no teacher.
+  await expect(page.getByRole("list", { name: "Sesiones por colocar" })).toContainText("Física · 1A · Marta · sesión 2 · 2 bloque(s)");
+  await expect(page.getByRole("list", { name: "Sin asignación" })).toContainText("Química · 1B · sin docente asignado");
+  await expect(page.getByTestId("calendar-summary")).toContainText("1 materia(s) de grupos no tienen docente asignado");
   await expect(grid.getByRole("gridcell", { name: /Lunes 07:00: .*conflicto: el docente ya tiene otra sesión a esa hora; el espacio es más pequeño que el grupo/ })).toBeVisible();
   await expect(grid.getByRole("gridcell", { name: /Lunes 07:50: .*bloqueada, conflicto: el docente ya tiene otra sesión a esa hora/ })).toBeVisible();
   await expect(grid.getByRole("gridcell", { name: /Martes 07:00: libre/ })).toBeVisible();

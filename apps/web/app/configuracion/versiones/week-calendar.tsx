@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 type Block = { id: string; shiftId: string; weekday: number; start: number; end: number };
 type Placed = { requirementId: string; occurrence: number; blockIds: string[]; spaceId: string; locked: boolean; weekday: number; start: number; end: number; subject: string; teacher: string; space: string; groups: string[]; teacherId: string; groupIds: string[] };
+export type PendingSessions = { total: number; items: Array<{ requirementId: string; occurrence: number; blocksPerSession: number; subject: string | null; teacher: string | null; groups: string[] }>; unassigned: Array<{ group: string | null; subject: string | null; reason: string }> };
 export type CalendarMove = { op: "move"; requirementId: string; occurrence: number; blockIds: string[]; spaceId: string };
 
 const DAYS = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -26,7 +27,7 @@ export function runStartingAt(blocks: Block[], first: Block, size: number): stri
  * Escape cancels. A click does the same and the pointer can also drag a session onto a cell (HTML5 drag and drop; touch screens use the click flow). The server validator still decides: this component
  * only proposes a `move` edit and the page shows the validator's verdict without losing context.
  */
-export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pending }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void; conflicts: ReadonlyMap<string, string[]>; pending: number | null }) {
+export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pending, pendingList }: { blocks: Block[]; rows: Placed[]; editable: boolean; onMove: (edit: CalendarMove) => void; conflicts: ReadonlyMap<string, string[]>; pending: number | null; pendingList?: PendingSessions }) {
   const days = useMemo(() => [...new Set(blocks.map((item) => item.weekday))].sort((a, b) => a - b), [blocks]);
   const starts = useMemo(() => [...new Set(blocks.map((item) => item.start))].sort((a, b) => a - b), [blocks]);
   const blockAt = useMemo(() => new Map(blocks.map((item) => [`${item.weekday}|${item.start}`, item])), [blocks]);
@@ -57,6 +58,9 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
   }, [visible, blocks]);
   /** The session the keyboard takes in a cell: a movable one, preferring one in conflict. */
   const pick = (list: Placed[]) => list.find((row) => !row.locked && conflicts.has(keyOf(row))) ?? list.find((row) => !row.locked) ?? list[0];
+  // Without the named list (older response) the live verdict still gives the count.
+  const missing = pendingList ? pendingList.total : pending ?? 0;
+  const unassignedCount = pendingList?.unassigned.length ?? 0;
   const heldRow = held ? rows.find((row) => keyOf(row) === held) ?? null : null;
   const active = cursor ?? { day: days[0], start: starts[0] };
 
@@ -129,8 +133,29 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
       </p>
       <p className="text-sm" data-testid="calendar-summary">
         {conflicts.size === 0 ? "El validador no reporta conflictos en las sesiones colocadas." : `${conflicts.size} sesión(es) con conflicto marcadas con «⚠».`}
-        {pending !== null && pending > 0 ? ` Faltan ${pending} sesión(es) por colocar: el horario está incompleto y no se puede publicar.` : ""}
+        {missing > 0 ? ` Faltan ${missing} sesión(es) por colocar: el horario está incompleto y no se puede publicar.` : ""}
+        {unassignedCount > 0 ? ` ${unassignedCount} materia(s) de grupos no tienen docente asignado: el horario no se puede publicar completo.` : ""}
       </p>
+      {pendingList && (pendingList.items.length > 0 || pendingList.unassigned.length > 0) && (
+        <div className="space-y-1 text-sm">
+          {pendingList.items.length > 0 && (
+            <>
+              <p className="font-medium">Sesiones por colocar{pendingList.total > pendingList.items.length ? ` (se muestran ${pendingList.items.length} de ${pendingList.total})` : ""}:</p>
+              <ul aria-label="Sesiones por colocar" className="list-disc pl-5">
+                {pendingList.items.map((item) => <li key={`${item.requirementId}#${item.occurrence}`}>{item.subject ?? "materia"} · {item.groups.join(", ") || "grupo"} · {item.teacher ?? "sin docente"} · sesión {item.occurrence + 1} · {item.blocksPerSession} bloque(s)</li>)}
+              </ul>
+            </>
+          )}
+          {pendingList.unassigned.length > 0 && (
+            <>
+              <p className="font-medium">No entran al horario hasta resolver su asignación:</p>
+              <ul aria-label="Sin asignación" className="list-disc pl-5">
+                {pendingList.unassigned.map((item, index) => <li key={index}>{item.subject ?? "materia"} · {item.group ?? "grupo"} · {item.reason === "unassigned" ? "sin docente asignado" : item.reason}</li>)}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       <p role="status" aria-live="polite" className="min-h-5 text-sm">{announcement}</p>
       <div className="overflow-x-auto">
         <table ref={root} role="grid" aria-label="Calendario semanal de sesiones" className="w-full border-collapse text-xs">

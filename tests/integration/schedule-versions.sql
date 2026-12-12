@@ -101,6 +101,7 @@ BEGIN
   IF public.create_schedule_version(c.s_admin, c.inst_b, c.campus_a, job1, 'X', 'v7')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'cross tenant'; END IF;
   r := public.read_schedule_version(c.s_admin, c.inst, c.campus_a, v1)->'version';
   IF jsonb_array_length(r->'assignmentList') <> 4 OR jsonb_array_length(r->'blocks') <> 10 OR jsonb_array_length(r->'changes') <> 0 OR r->'assignmentList'->0->>'teacher' <> 'D1' OR r->'assignmentList'->0->>'space' <> 'A1' THEN RAISE EXCEPTION 'read version: %', r; END IF;
+  IF (r->'pending'->>'total')::int <> 0 OR jsonb_array_length(r->'pending'->'items') <> 0 THEN RAISE EXCEPTION 'a complete draft has nothing pending: %', r->'pending'; END IF;
   IF jsonb_array_length(public.read_schedule_versions(c.s_admin, c.inst, c.campus_a, p)->'versions') <> 1 THEN RAISE EXCEPTION 'list'; END IF;
   IF public.read_schedule_versions(c.s_plain, c.inst, c.campus_a, p)->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'list permission'; END IF;
   IF public.read_schedule_version(c.s_admin, c.inst, c.campus_a, c.inst)->>'outcome' <> 'not_found' THEN RAISE EXCEPTION 'read unknown'; END IF;
@@ -140,11 +141,17 @@ BEGIN
   IF public.edit_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 2, jsonb_build_array(jsonb_build_object('op', 'remove', 'requirementId', req1, 'occurrence', 0)), verdict_ok, 'e17')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'remove a locked assignment'; END IF;
   r := public.edit_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 2, jsonb_build_array(jsonb_build_object('op', 'lock', 'requirementId', req1, 'occurrence', 0, 'locked', false), jsonb_build_object('op', 'remove', 'requirementId', req1, 'occurrence', 0)), verdict_ok, 'e18');
   IF r->>'outcome' <> 'ok' OR (r->'version'->>'assignments')::int <> 3 OR (r->'version'->>'revision')::int <> 3 THEN RAISE EXCEPTION 'unlock and remove: %', r; END IF;
+  -- A removed session is named as pending (subject, group, teacher) and disappears from the list when it is placed back.
+  r := public.read_schedule_version(c.s_admin, c.inst, c.campus_a, v1)->'version';
+  IF (r->'pending'->>'total')::int <> 1 OR r->'pending'->'items'->0->>'requirementId' <> req1 OR (r->'pending'->'items'->0->>'occurrence')::int <> 0
+     OR r->'pending'->'items'->0->>'subject' IS NULL OR r->'pending'->'items'->0->>'teacher' IS NULL OR jsonb_array_length(r->'pending'->'items'->0->'groups') < 1
+     OR jsonb_typeof(r->'pending'->'unassigned') <> 'array' THEN RAISE EXCEPTION 'pending list: %', r->'pending'; END IF;
   -- Publication needs every session placed, the permission, the right revision and a clean verdict (BR-13, BR-22).
   IF public.publish_schedule_version(c.s_plain, c.inst, c.campus_a, v1, 3, verdict_ok, 'p0')->>'outcome' <> 'forbidden' THEN RAISE EXCEPTION 'publish permission'; END IF;
   IF public.publish_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 3, verdict_ok, 'p1')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'a partial schedule must not be published even with a clean verdict'; END IF;
   r := public.edit_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 3, jsonb_build_array(jsonb_build_object('op', 'place', 'requirementId', req1, 'occurrence', 0, 'blockIds', m1, 'spaceId', sp)), verdict_ok, 'e19');
   IF r->>'outcome' <> 'ok' OR (r->'version'->>'assignments')::int <> 4 THEN RAISE EXCEPTION 'place back: %', r; END IF;
+  IF (public.read_schedule_version(c.s_admin, c.inst, c.campus_a, v1)->'version'->'pending'->>'total')::int <> 0 THEN RAISE EXCEPTION 'placed back is no longer pending'; END IF;
   IF public.publish_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 3, verdict_ok, 'p2')->>'outcome' <> 'conflict' THEN RAISE EXCEPTION 'publish with a stale revision'; END IF;
   IF public.publish_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 4, verdict_bad, 'p3')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'publish rejected verdict'; END IF;
   IF public.publish_schedule_version(c.s_admin, c.inst, c.campus_a, v1, 4, '{"valid": true, "complete": false}'::jsonb, 'p4')->>'outcome' <> 'invalid' THEN RAISE EXCEPTION 'publish incomplete verdict'; END IF;
