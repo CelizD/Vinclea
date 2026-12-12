@@ -85,3 +85,19 @@ test("headings give every screen a navigable outline: one h1 and no skipped leve
   }
   expect(problems).toEqual([]);
 });
+
+test("no screen breaks the Content-Security-Policy: no violation with nonce-only style elements and scripts", async ({ page }) => {
+  await scripted(page, "empty");
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener("securitypolicyviolation", (event) => (window as unknown as { __csp: string[] }).__csp.push(`${event.violatedDirective} ${event.blockedURI}`));
+  });
+  const problems: string[] = [];
+  for (const route of ROUTES) {
+    await page.goto(route);
+    await page.waitForLoadState("networkidle");
+    const seen = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+    if (seen.length > 0) problems.push(`${route}: ${seen.join(" | ")}`);
+  }
+  expect(problems).toEqual([]);
+});

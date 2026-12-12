@@ -196,7 +196,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
 | SECURITY: límites de tasa compartidos entre instancias | `shared-limiter.ts`; `shared-limiter.test.ts`, `rate-limit-redis.test.mjs` (Redis real, CI) | Implementado (candidato); degrada a local si Redis falla |
-| SECURITY: CSP sin `unsafe-inline` en scripts | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras | Implementado (candidato); estilos conservan `unsafe-inline` |
+| SECURITY: CSP sin `unsafe-inline` en scripts ni en elementos de estilo | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras y «ninguna pantalla rompe la CSP» | Implementado (candidato); solo los atributos `style` conservan `unsafe-inline` (`style-src-attr`, CSP nivel 3) |
 | TESTING: rendimiento de rutas con base de datos | `load-baseline.mjs` `measure` + bloque en `browser-session.test.mjs` | Parcial: mide y no impone SLA; solo lecturas |
 | TESTING: escrituras concurrentes con base de datos | `load-baseline.mjs` (`method`/`body`) + bloque en `browser-session.test.mjs` (fila exacta por escritura, reintentos simultáneos de una clave, una sola edición gana con la misma revisión) | Parcial: edificios, materias, docentes y contención de ediciones de horarios (validador simulado); entorno local; mide e informa, sin SLA |
 | SECURITY: rate limits por tenant | `tenant-quota.ts`; `tenant-quota.test.ts`; prueba HTTP | Implementado (candidato, valor por defecto sin datos reales); solo rutas de estructura/horarios por institución |

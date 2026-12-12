@@ -842,6 +842,13 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
           assert.equal((await read(fixture(3))).status, 403); // another institution is neither limited nor charged by this one
           assert.equal((await read(fixture(3))).status, 403);
         } finally { await quotaApp.close(); }
+        // The load-test multiplier scales the institution quota too (a limit of 3 with scale 1000 is 3000): ten authorized reads all pass.
+        const scaledApp = await main.createApp(runtime, { scale: 1000, log: () => undefined }, { API_TENANT_RATE_LIMIT: "3" });
+        try {
+          await scaledApp.listen(0, "127.0.0.1");
+          const scaledRoot = await scaledApp.getUrl();
+          for (let i = 0; i < 10; i++) assert.equal((await fetch(`${scaledRoot}/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/structure`, { headers: { cookie: elevatedCookie } })).status, 200);
+        } finally { await scaledApp.close(); }
       }
       const catalog = await get(`/institutions/${fixture(2)}/academic/catalog`);
       assert.equal(catalog.status, 200);

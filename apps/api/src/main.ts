@@ -37,7 +37,8 @@ export async function createApp(runtime = createAuthRuntime(), security: Securit
   // One store for the per-caller limits and the per-institution quota (shared across instances when Redis is configured).
   store ??= new LocalStore();
   const tenantLimit = Number(env.API_TENANT_RATE_LIMIT);
-  const scale = Number(env.API_RATE_LIMIT_SCALE) > 0 ? Number(env.API_RATE_LIMIT_SCALE) : 1;
+  // The load-test multiplier applies to the institution quota as it does to every per-caller limit (it never disables limiting).
+  const scale = security.scale && security.scale > 0 ? security.scale : Number(env.API_RATE_LIMIT_SCALE) > 0 ? Number(env.API_RATE_LIMIT_SCALE) : 1;
   const tenantQuota = new TenantQuota(store, { limit: Math.max(1, Math.floor((tenantLimit > 0 ? tenantLimit : DEFAULT_TENANT_POLICY.limit) * scale)), windowMs: DEFAULT_TENANT_POLICY.windowMs }, undefined, () => metrics.rateLimited("tenant"));
   /** Releases the shared-limiter connection when the application closes. */
   @Injectable()

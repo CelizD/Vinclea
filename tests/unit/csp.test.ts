@@ -10,6 +10,13 @@ describe("nonce-based CSP", () => {
     expect(script).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
     for (const directive of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "connect-src 'self'"]) expect(csp).toContain(directive);
   });
+  it("limits style elements to self and the nonce; only style attributes keep unsafe-inline", () => {
+    const parts = buildCsp("abc123==").split("; ");
+    const style = parts.find((part) => part.startsWith("style-src ")) ?? "";
+    expect(style).toBe("style-src 'self' 'nonce-abc123=='");
+    expect(parts).toContain("style-src-attr 'unsafe-inline'");
+    expect(parts.filter((part) => /unsafe-inline/.test(part))).toEqual(["style-src-attr 'unsafe-inline'"]);
+  });
   it("permits eval only in development", () => {
     expect(buildCsp("n", true)).toContain("'unsafe-eval'");
     expect(buildCsp("n", false)).not.toContain("'unsafe-eval'");

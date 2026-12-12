@@ -805,6 +805,10 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
     if (request.path.includes("/published")) return json(route, 200, { published: null });
     return json(route, 404, {});
   });
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener("securitypolicyviolation", (event) => (window as unknown as { __csp: string[] }).__csp.push(`${event.violatedDirective} ${event.blockedURI}`));
+  });
   await page.goto("/configuracion/versiones");
   await page.getByRole("button", { name: "Abrir Borrador K" }).click();
   const grid = page.getByRole("grid", { name: "Calendario semanal de sesiones" });
@@ -875,6 +879,8 @@ test("weekly calendar: a session can be moved with the keyboard alone or by drag
   await page.keyboard.press("Enter");
   await expect(page.locator("p[role=alert]")).toContainText("el docente no está disponible");
   await expect(grid).toBeVisible();
+  // The data-filled calendar (drag, pending list, conflicts) breaks no Content-Security-Policy directive.
+  expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
 });
 
 test("weekly calendar: sessions that start in the same cell are all shown and each conflict is marked", async ({ page }) => {
