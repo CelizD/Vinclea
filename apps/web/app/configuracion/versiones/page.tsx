@@ -14,7 +14,8 @@ type Version = {
 type Job = { id: string; jobStatus: string; stale: boolean; createdAt: string; completeness: string | null };
 type Block = { id: string; shiftId: string; weekday: number; start: number; end: number };
 type Row = { requirementId: string; occurrence: number; blockIds: string[]; spaceId: string; locked: boolean; weekday: number; start: number; end: number; subject: string; teacher: string; space: string; groups: string[]; teacherId: string; groupIds: string[] };
-type Detail = Version & { assignmentList: Row[]; blocks: Block[]; spaces: Array<{ id: string; code: string; kind: string }>; changes: Array<{ revision: number; at: string; edits: unknown[] }> };
+type PendingList = { total: number; items: Array<{ requirementId: string; occurrence: number; blocksPerSession: number; subject: string | null; teacher: string | null; groups: string[] }>; unassigned: Array<{ group: string | null; subject: string | null; reason: string }> };
+type Detail = Version & { pending?: PendingList; assignmentList: Row[]; blocks: Block[]; spaces: Array<{ id: string; code: string; kind: string }>; changes: Array<{ revision: number; at: string; edits: unknown[] }> };
 type Verdict = { valid: boolean; complete: boolean; placed: number; expected: number; violations: Array<{ code: string; entity?: string; first?: string; second?: string }>; warnings: Array<{ code: string }> };
 type Comparison = { added: unknown[]; removed: unknown[]; changed: Array<{ requirementId: string; occurrence: number; from: { weekday: number; start: number; spaceId: string }; to: { weekday: number; start: number; spaceId: string } }>; unchanged: number };
 
@@ -187,7 +188,7 @@ export default function VersionsPage() {
           <CardHeader><CardTitle>{open.name} · {STATUS[open.status]} · revisión {open.revision}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {open.status !== "draft" && <p className="text-xs text-muted-foreground">Esta versión no se edita. Bifúrcala para ajustar.</p>}
-            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} conflicts={conflictsBySession(live?.violations ?? [])} pending={live ? Math.max(0, live.expected - live.placed) : null} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
+            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} conflicts={conflictsBySession(live?.violations ?? [])} pendingList={open.pending} pending={live ? Math.max(0, live.expected - live.placed) : null} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
             {rows.length === 0 ? <p className="text-sm text-muted-foreground">Sin sesiones colocadas.</p> : (
               <ul aria-label="Sesiones colocadas" className="space-y-2 text-sm">
                 {rows.map((row) => {

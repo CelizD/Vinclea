@@ -17,7 +17,11 @@ Auditoría automática con axe sobre **todas** las pantallas (26 rutas) en tema 
 - Dependencia nueva (solo desarrollo): `@axe-core/playwright` (motor estándar de accesibilidad; la especificación pide WCAG 2.2 AA y no había forma automática de comprobarlo).
 
 ## Límites
-Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una revisión manual con lector de pantalla ni pruebas con usuarios. Las pantallas se auditaron en estado vacío/error con la API simulada; los estados con datos (tablas, calendario, formularios largos) solo los cubren las pruebas funcionales existentes. Pendiente: revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
+Axe cubre una parte de WCAG (≈ 30–40 % de los criterios): no sustituye una revisión manual con lector de pantalla ni pruebas con usuarios. Las pantallas se auditaron en estado vacío/error con la API simulada; los estados con datos (tablas, calendario, formularios largos) solo los cubren las pruebas funcionales existentes. ### Sesiones pendientes con nombre (candidato)
+
+El detalle de una versión (`GET …/versions/:id`) trae ahora `pending`: migración `20261212010000_schedule_pending` (función de solo lectura `schedule_pending_json`, enganchada a `read_schedule_version`; sin cambios de datos). Una sesión está pendiente si el snapshot de la versión la exige y no tiene asignación; también se listan las materias de grupos sin docente (`unscheduled`, motivo `unassigned`), que nunca llegan a ser requisito y hacen el horario incompleto. Máximo 200 elementos con el total exacto. El calendario las muestra («Sesiones por colocar»: materia · grupo · docente · número de sesión · bloques; «Sin asignación»). Quitar una sesión la devuelve a la lista; colocarla de vuelta la saca. Pruebas: `schedule-versions.sql`, prueba HTTP y e2e del calendario.
+
+Pendiente: colocar una sesión pendiente desde el calendario (la API ya admite la edición `place`), revisión manual con lector de pantalla, estados con datos bajo axe, calendario semanal con alternativa de teclado (arrastrar y soltar), paleta y logo definitivos.
 
 ## Calendario semanal con alternativa de teclado (candidato)
 
