@@ -1448,6 +1448,31 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
           assert.equal(hasFailures(report), false, "a database-backed route answered 5xx or failed under load: " + JSON.stringify(report));
           assert.ok(report.every((item) => Object.keys(item.statuses).every((status) => status === "200")), "unexpected statuses: " + JSON.stringify(report.map((item) => item.statuses)));
         }
+        // Hardening: writes under load. Concurrent creates with unique idempotency keys must all succeed and leave exactly that many rows;
+        // concurrent retries of ONE key must create exactly one row and answer identically. Measures and reports; no SLA.
+        {
+          const buildingsPath = `/api/v1/institutions/${fixture(2)}/campuses/${fixture(4)}/buildings`;
+          const writeHeaders = (key) => ({ cookie: elevatedCookie, origin: trustedOrigin, "content-type": "application/json", "idempotency-key": key });
+          const code = (prefix, n) => prefix + n.toString(36).toUpperCase();
+          const countRows = async (prefix) => Number((await fixtureAdmin.$queryRaw`SELECT count(*)::int AS n FROM public.buildings WHERE tenant_id = ${fixture(2)}::uuid AND code LIKE ${prefix + "%"}`)[0].n);
+          try {
+            const writeReport = await measure({
+              base, paths: [buildingsPath], method: "POST", concurrency: 8, durationMs: 1500,
+              headers: (n) => writeHeaders(`load-w-${n}`), body: (n) => JSON.stringify({ code: code("LW", n), name: "Carga " + n }),
+            });
+            process.stdout.write("# load writes (informal, no SLA): " + JSON.stringify(writeReport.map(({ method, path, requests, rps, p50Ms, p95Ms, p99Ms, statuses }) => ({ method, path, requests, rps, p50Ms, p95Ms, p99Ms, statuses }))) + "\n");
+            assert.equal(hasFailures(writeReport), false, "a write answered 5xx or failed under load: " + JSON.stringify(writeReport));
+            assert.deepEqual(Object.keys(writeReport[0].statuses), ["201"], "unexpected write statuses: " + JSON.stringify(writeReport[0].statuses));
+            assert.equal(await countRows("LW"), writeReport[0].requests, "every accepted write must leave exactly one row");
+            const same = await Promise.all(Array.from({ length: 12 }, () => fetch(base + buildingsPath, { method: "POST", headers: writeHeaders("load-same-key"), body: JSON.stringify({ code: "LS1", name: "Misma clave" }) })));
+            const bodies = await Promise.all(same.map((response) => response.text()));
+            assert.ok(same.every((response) => response.status === 201), "concurrent retries of one key: " + JSON.stringify(same.map((response) => response.status)));
+            assert.equal(new Set(bodies).size, 1, "concurrent retries must answer identically");
+            assert.equal(await countRows("LS1"), 1, "concurrent retries of one key must create exactly one row");
+          } finally {
+            await fixtureAdmin.$executeRaw`DELETE FROM public.buildings WHERE tenant_id = ${fixture(2)}::uuid AND (code LIKE 'LW%' OR code = 'LS1')`;
+          }
+        }
         const opened = await publicOf(groupLink.link.token);
         assert.equal(opened.status, 200);
         for (const [name, value] of [["cache-control", "no-store"], ["referrer-policy", "no-referrer"], ["x-robots-tag", "noindex, nofollow"], ["x-content-type-options", "nosniff"]]) assert.equal(opened.headers.get(name), value);
