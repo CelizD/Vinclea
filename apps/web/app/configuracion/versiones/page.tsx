@@ -188,7 +188,7 @@ export default function VersionsPage() {
           <CardHeader><CardTitle>{open.name} · {STATUS[open.status]} · revisión {open.revision}</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {open.status !== "draft" && <p className="text-xs text-muted-foreground">Esta versión no se edita. Bifúrcala para ajustar.</p>}
-            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} conflicts={conflictsBySession(live?.violations ?? [])} pendingList={open.pending} pending={live ? Math.max(0, live.expected - live.placed) : null} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, "El movimiento")} />}
+            {rows.length > 0 && <WeekCalendar blocks={open.blocks} rows={rows} editable={open.status === "draft"} conflicts={conflictsBySession(live?.violations ?? [])} pendingList={open.pending} spaces={open.spaces} pending={live ? Math.max(0, live.expected - live.placed) : null} onMove={(edit) => act(`versions/${open.id}/edits`, { expectedRevision: open.revision, edits: [edit] }, undefined, edit.op === "place" ? "La colocación" : "El movimiento")} />}
             {rows.length === 0 ? <p className="text-sm text-muted-foreground">Sin sesiones colocadas.</p> : (
               <ul aria-label="Sesiones colocadas" className="space-y-2 text-sm">
                 {rows.map((row) => {
