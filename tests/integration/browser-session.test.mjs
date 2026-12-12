@@ -1465,6 +1465,18 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
             assert.equal(hasFailures(writeReport), false, "a write answered 5xx or failed under load: " + JSON.stringify(writeReport));
             assert.deepEqual(Object.keys(writeReport[0].statuses), ["201"], "unexpected write statuses: " + JSON.stringify(writeReport[0].statuses));
             assert.equal(await countRows("LW"), writeReport[0].requests, "every accepted write must leave exactly one row");
+            // The same discipline over the academic catalog routes (subjects, teachers): every accepted write leaves exactly one row.
+            for (const [route, table] of [["subjects", "academic_subjects"], ["teachers", "academic_teachers"]]) {
+              const catalogReport = await measure({
+                base, paths: [`/api/v1/institutions/${fixture(2)}/academic/planning/${route}`], method: "POST", concurrency: 8, durationMs: 1000,
+                headers: (n) => writeHeaders(`load-${route}-${n}`), body: (n) => JSON.stringify({ code: code("LC", n), name: "Carga " + n }),
+              });
+              process.stdout.write(`# load writes ${route} (informal, no SLA): ` + JSON.stringify(catalogReport.map(({ method, requests, rps, p50Ms, p95Ms, p99Ms, statuses }) => ({ method, requests, rps, p50Ms, p95Ms, p99Ms, statuses }))) + "\n");
+              assert.equal(hasFailures(catalogReport), false, `${route}: a write answered 5xx or failed under load: ` + JSON.stringify(catalogReport));
+              assert.deepEqual(Object.keys(catalogReport[0].statuses), ["201"], `${route}: unexpected write statuses: ` + JSON.stringify(catalogReport[0].statuses));
+              const rows = Number((await fixtureAdmin.$queryRawUnsafe(`SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1::uuid AND code LIKE 'LC%'`, fixture(2)))[0].n);
+              assert.equal(rows, catalogReport[0].requests, `${route}: every accepted write must leave exactly one row`);
+            }
             const same = await Promise.all(Array.from({ length: 12 }, () => fetch(base + buildingsPath, { method: "POST", headers: writeHeaders("load-same-key"), body: JSON.stringify({ code: "LS1", name: "Misma clave" }) })));
             const bodies = await Promise.all(same.map((response) => response.text()));
             assert.ok(same.every((response) => response.status === 201), "concurrent retries of one key: " + JSON.stringify(same.map((response) => response.status)));
@@ -1472,6 +1484,8 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
             assert.equal(await countRows("LS1"), 1, "concurrent retries of one key must create exactly one row");
           } finally {
             await fixtureAdmin.$executeRaw`DELETE FROM public.buildings WHERE tenant_id = ${fixture(2)}::uuid AND (code LIKE 'LW%' OR code = 'LS1')`;
+            await fixtureAdmin.$executeRaw`DELETE FROM public.academic_subjects WHERE tenant_id = ${fixture(2)}::uuid AND code LIKE 'LC%'`;
+            await fixtureAdmin.$executeRaw`DELETE FROM public.academic_teachers WHERE tenant_id = ${fixture(2)}::uuid AND code LIKE 'LC%'`;
           }
         }
         const opened = await publicOf(groupLink.link.token);
@@ -1568,8 +1582,16 @@ test("browser sign-in uses the provider code, PKCE, state and nonce", async (t) 
       assert.deepEqual(versionsNow.map((item) => item.status).sort(), ["published", "superseded"]);
       assert.equal((await (await publishedRead()).json()).published.id, fork.id);
       const spare = await (await sendV(`versions/${fork.id}/forks`, { name: "Descartable" }, "f8-f5")).json();
+      // Hardening: contention. Concurrent edits that all name the same expected revision: exactly one wins, the rest are told to reload (409), and the revision moves by exactly one.
+      {
+        const contenders = await Promise.all(Array.from({ length: 10 }, (_, n) => sendV(`versions/${spare.id}/edits`, { expectedRevision: 1, edits: [{ op: "lock", requirementId: first.requirementId, occurrence: first.occurrence, locked: true }] }, `f8-race-${n}`)));
+        assert.deepEqual(contenders.map((response) => response.status).sort(), [201, 409, 409, 409, 409, 409, 409, 409, 409, 409], "optimistic concurrency under contention");
+        const afterRace = await readVersion(spare.id);
+        assert.equal(afterRace.revision, 2);
+        assert.equal(afterRace.changes.length, 1);
+      }
       assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 9 }, "f8-d0")).status, 409);
-      assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 1 }, "f8-d1")).status, 201);
+      assert.equal((await sendV(`versions/${spare.id}/discard`, { expectedRevision: 2 }, "f8-d1")).status, 201);
       assert.equal((await sendV(`versions/${spare.id}/forks`, { name: "X" }, "f8-d2")).status, 409);
       // F09: catalog import. Preview first, nothing applied before confirmation, atomic batches, errors with row and field.
       {
