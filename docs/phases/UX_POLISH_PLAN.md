@@ -51,3 +51,6 @@ Al abrir un borrador (y cada vez que cambia su revisión) la página consulta la
 Las sesiones libres de un borrador son arrastrables (HTML5 drag and drop) hacia cualquier celda del calendario; las bloqueadas no (`draggable="false"`). Al arrastrar, la celda destino se resalta (sólida si caben los bloques consecutivos del mismo turno, discontinua con cursor «no permitido» si no). Soltar usa el mismo camino que el teclado: una edición `move` con `expectedRevision` que el validador del servidor decide; soltar en la propia celda no envía nada. Las pantallas táctiles usan el flujo de clic (tomar y soltar), porque HTML5 DnD no es fiable en táctil. Prueba: `structure.spec.ts` (arrastre a otra celda; sesión bloqueada no arrastrable).
 
 Pendiente: revisión manual con lector de pantalla, lista de sesiones sin colocar por nombre (requiere ampliar la API). Todo candidato hasta aprobación expresa.
+
+## Lector de pantalla
+Ver `docs/accessibility/SCREEN_READER_TEST_PLAN.md`: hallazgos del árbol de accesibilidad ya corregidos y protocolo manual. **No se ha probado con un lector real.**

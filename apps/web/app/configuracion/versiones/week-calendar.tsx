@@ -155,7 +155,7 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
         {editable ? "Para mover una sesión sin arrastrar: ubícate en ella con las flechas, pulsa Enter o Espacio para tomarla, elige la celda destino con las flechas y pulsa Enter para soltarla (Escape cancela). También puedes arrastrar la sesión con el puntero hasta el destino o hacer clic en la sesión y luego en el destino. " : "Esta versión no se edita; el calendario es de consulta. "}
         Una sesión de «Sesiones por colocar» se coloca igual: botón «Colocar» (o arrastrarla) y luego la celda destino, en el espacio elegido. El validador revisa el movimiento antes de guardarlo. Leyenda: «⚠» sesión en conflicto según el validador (se indica el motivo); «bloqueada» no se puede mover.
       </p>
-      <p className="text-sm" data-testid="calendar-summary">
+      <p className="text-sm" data-testid="calendar-summary" role="status" aria-live="polite">
         {conflicts.size === 0 ? "El validador no reporta conflictos en las sesiones colocadas." : `${conflicts.size} sesión(es) con conflicto marcadas con «⚠».`}
         {missing > 0 ? ` Faltan ${missing} sesión(es) por colocar: el horario está incompleto y no se puede publicar.` : ""}
         {unassignedCount > 0 ? ` ${unassignedCount} materia(s) de grupos no tienen docente asignado: el horario no se puede publicar completo.` : ""}
@@ -201,7 +201,7 @@ export function WeekCalendar({ blocks, rows, editable, onMove, conflicts, pendin
           <thead><tr><th scope="col" className="p-1 text-left">Hora</th>{days.map((day) => <th key={day} scope="col" className="p-1 text-left">{DAYS[day]}</th>)}</tr></thead>
           <tbody>
             {starts.map((start) => (
-              <tr key={start}>
+              <tr key={start} aria-label={`Hora ${hhmm(start)}`}>
                 <th scope="row" className="p-1 text-left font-normal">{hhmm(start)}</th>
                 {days.map((day) => {
                   const block = blockAt.get(`${day}|${start}`);

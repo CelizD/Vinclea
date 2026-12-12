@@ -23,9 +23,9 @@ export function PortalView({ token }: { token: string }) {
     return () => { live = false; };
   }, [token]);
 
-  if (state.phase === "loading") return <main className="mx-auto max-w-2xl p-4"><p role="status">Cargando horario…</p></main>;
-  if (state.phase === "invalid") return <main className="mx-auto max-w-2xl p-4"><p role="alert" className="rounded-md border p-4">Este enlace no es válido, ya venció o fue revocado. Pide uno nuevo a tu institución.</p></main>;
-  if (state.phase === "unavailable") return <main className="mx-auto max-w-2xl p-4"><p role="alert" className="rounded-md border p-4">El horario no está disponible por ahora. Inténtalo de nuevo en unos momentos.</p></main>;
+  if (state.phase === "loading") return <main className="mx-auto max-w-2xl p-4"><h1 className="mb-3 text-2xl font-semibold tracking-tight">Horario escolar</h1><p role="status">Cargando horario…</p></main>;
+  if (state.phase === "invalid") return <main className="mx-auto max-w-2xl p-4"><h1 className="mb-3 text-2xl font-semibold tracking-tight">Horario escolar</h1><p role="alert" className="rounded-md border p-4">Este enlace no es válido, ya venció o fue revocado. Pide uno nuevo a tu institución.</p></main>;
+  if (state.phase === "unavailable") return <main className="mx-auto max-w-2xl p-4"><h1 className="mb-3 text-2xl font-semibold tracking-tight">Horario escolar</h1><p role="alert" className="rounded-md border p-4">El horario no está disponible por ahora. Inténtalo de nuevo en unos momentos.</p></main>;
 
   const { schedule } = state;
   const days = [...new Set(schedule.sessions.map((item) => item.weekday))].sort((a, b) => a - b);

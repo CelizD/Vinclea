@@ -72,3 +72,16 @@ test("no screen scrolls sideways on a phone and every page has a title and one m
   }
   expect(problems).toEqual([]);
 });
+
+test("headings give every screen a navigable outline: one h1 and no skipped levels (card titles are h2)", async ({ page }) => {
+  await scripted(page, "empty");
+  const problems: string[] = [];
+  for (const route of ROUTES) {
+    await page.goto(route);
+    await page.waitForLoadState("networkidle");
+    const levels = await page.evaluate(() => [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].map((item) => Number(item.tagName.slice(1))));
+    if (levels.filter((level) => level === 1).length !== 1) problems.push(`${route}: expected one h1, found ${levels.filter((level) => level === 1).length}`);
+    levels.forEach((level, index) => { if (index > 0 && level - levels[index - 1] > 1) problems.push(`${route}: h${levels[index - 1]} is followed by h${level}`); });
+  }
+  expect(problems).toEqual([]);
+});
