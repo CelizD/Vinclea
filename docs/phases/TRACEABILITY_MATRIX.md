@@ -205,8 +205,9 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 
 | Requisito | Evidencia | Estado |
 |-----------|-----------|--------|
-| UI/UX: WCAG 2.2 AA propuesto, contraste, teclado | `a11y.spec.ts` (axe, 26 rutas × 2 temas), `ux.spec.ts` | Implementado (candidato); automático y parcial, sin revisión con lector de pantalla |
+| UI/UX: WCAG 2.2 AA propuesto, contraste, teclado | `a11y.spec.ts` (axe, 26 rutas × 2 temas), `ux.spec.ts` | Implementado (candidato); automático y parcial, sin revisión con lector de pantalla real |
 | UI/UX: estados vacío/error/forbidden | pantallas de error en `a11y.spec.ts`; `structure.spec.ts` | Parcial: sin auditoría de estados con datos |
 | UI/UX: prevención de doble envío | exportación en `ux.spec.ts`; formularios de creación con clave idempotente | Parcial |
 | UI/UX: móvil sin desbordamiento | pasada a 360 px en `a11y.spec.ts` | Implementado (candidato) |
+| UI/UX: lector de pantalla | revisión del árbol de accesibilidad (encabezados h2 en tarjetas, h1 en el portal, filas y regiones `status` del calendario); `a11y.spec.ts` (estructura de encabezados); protocolo en `docs/accessibility/SCREEN_READER_TEST_PLAN.md` | **Parcial: sin prueba con lector real** (protocolo listo, resultados sin ejecutar) |
 | UI/UX: calendario semanal con alternativa de teclado a arrastrar y soltar | `week-calendar.tsx`; `structure.spec.ts` (flujo solo teclado, Escape, sesión bloqueada, rechazo del validador, axe); `week-calendar.test.ts` | Implementado (candidato); conflictos del validador y sesiones pendientes con nombre (materia, grupo, docente) que se colocan desde la rejilla (teclado y puntero); arrastre con puntero (HTML5; táctil usa clic); sin revisión con lector de pantalla |
