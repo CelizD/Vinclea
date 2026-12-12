@@ -11,7 +11,7 @@ Origen: deuda diferida de F12 y F13 (`FASE_12_ACCEPTANCE.md`, `FASE_13_ACCEPTANC
 
 ## 2. CSP con nonce (web)
 - `apps/web/middleware.ts` + `lib/csp.ts`: nonce de 128 bits por petición; `script-src 'self' 'nonce-…' 'strict-dynamic'`, **sin `unsafe-inline` ni `unsafe-eval` en producción**. El layout lee las cabeceras para que todas las páginas se rendericen por petición y Next.js ponga el nonce en sus scripts.
-- Se mantiene `style-src 'unsafe-inline'`: React/Tailwind emiten atributos `style` que un nonce no cubre (riesgo residual bajo; diferido).
+- Estilos: `style-src 'self' 'nonce-…'` (los **elementos** `<style>`/hojas solo de `'self'` o con el nonce de la petición) y `style-src-attr 'unsafe-inline'` solo para **atributos** `style`, que un nonce no puede cubrir y que React/Tailwind emiten. Se comprobó en navegador real que un `<style>` inyectado sin nonce se bloquea (violación `style-src-elem`, sin efecto) y un atributo `style` se permite. Residual: un atributo `style` inyectado puede cambiar la apariencia, no ejecutar código. Compatibilidad: `style-src-attr` es CSP nivel 3 (Chrome 75+, Firefox 105+, Safari 15.4+); un navegador más viejo que lo ignore bloquearía los atributos `style` (apariencia degradada, nunca un hueco de scripts). Pruebas: `csp.test.ts` y e2e «ninguna pantalla rompe la CSP» (26 rutas + calendario con datos, escuchando `securitypolicyviolation`).
 - Costo: sin prerenderizado estático; el HTML no debe cachearse por una capa intermedia (runbook DEPLOY).
 - Pruebas: `csp.test.ts`, prueba e2e de cabeceras (nonce presente en la cabecera y en el HTML, distinto en cada petición) y los 55 e2e simulados corren bajo la política estricta.
 
