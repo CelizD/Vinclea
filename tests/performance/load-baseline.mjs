@@ -8,19 +8,23 @@ const { fetch } = globalThis;
 
 const percentile = (sorted, p) => sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
 
-/** Hits each path with `concurrency` workers for `durationMs` and returns one row per path (secrets in paths are masked). */
-export async function measure({ base, paths, headers = {}, concurrency = 20, durationMs = 5000 }) {
+/**
+ * Hits each path with `concurrency` workers for `durationMs` and returns one row per path (secrets in paths are masked).
+ * Writes: pass `method` and `body`/`headers` as functions of a per-path request counter (e.g. a fresh Idempotency-Key and a unique code each time).
+ */
+export async function measure({ base, paths, headers = {}, method = "GET", body, concurrency = 20, durationMs = 5000 }) {
   const report = [];
   for (const path of paths) {
     const latencies = [], statuses = new Map();
-    let errors = 0;
+    let errors = 0, counter = 0;
     const started = Date.now();
     const stopAt = started + Math.max(200, durationMs);
     await Promise.all(Array.from({ length: Math.max(1, concurrency) }, async () => {
       while (Date.now() < stopAt) {
+        const n = counter++;
         const t0 = performance.now();
         try {
-          const response = await fetch(base + path, { headers });
+          const response = await fetch(base + path, { method, headers: typeof headers === "function" ? headers(n) : headers, ...(body === undefined ? {} : { body: typeof body === "function" ? body(n) : body }) });
           await response.arrayBuffer();
           latencies.push(performance.now() - t0);
           statuses.set(response.status, (statuses.get(response.status) ?? 0) + 1);
@@ -29,7 +33,7 @@ export async function measure({ base, paths, headers = {}, concurrency = 20, dur
     }));
     latencies.sort((a, b) => a - b);
     report.push({
-      path: path.replace(/[A-Za-z0-9_-]{40,}/g, ":token").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id"), concurrency, requests: latencies.length, errors,
+      method, path: path.replace(/[A-Za-z0-9_-]{40,}/g, ":token").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ":id"), concurrency, requests: latencies.length, errors,
       rps: Math.round(latencies.length / ((Date.now() - started) / 1000)),
       p50Ms: +percentile(latencies, 50).toFixed(2), p95Ms: +percentile(latencies, 95).toFixed(2), p99Ms: +percentile(latencies, 99).toFixed(2),
       statuses: Object.fromEntries(statuses),

@@ -18,6 +18,11 @@ Origen: deuda diferida de F12 y F13 (`FASE_12_ACCEPTANCE.md`, `FASE_13_ACCEPTANC
 ## 3. Carga sobre rutas con base de datos
 - `tests/performance/load-baseline.mjs` exporta `measure` (y admite `HEADERS` para sesión). El bloque de la prueba HTTP mide la lectura pública del portal y dos lecturas autenticadas contra PostgreSQL: **mide e informa, sin SLA**; exige cero 5xx y solo 200. Referencia local (informativa): ~1100–1200 peticiones/s, p95 ≈ 12 ms con 8 conexiones.
 
+### Escrituras bajo carga
+- `measure` admite `method` y `body`/`headers` como funciones del contador (clave de idempotencia y código únicos por petición).
+- La prueba HTTP crea edificios (`POST …/buildings`) con 8 conexiones durante 1,5 s: exige **solo 201**, cero 5xx y que cada escritura aceptada deje **exactamente una fila** en PostgreSQL; además lanza 12 reintentos simultáneos de **una misma** clave y exige 201 en todos, respuesta idéntica y una sola fila. Limpia sus filas al terminar. Referencia local (informativa, sin SLA): ~570 escrituras/s, p95 ≈ 22 ms.
+- Límite: una sola ruta de escritura, base de datos local y un solo proceso de API; no es una prueba de capacidad ni sustituye medir contra un entorno real.
+
 ## 4. Cuota por institución (candidato)
 - `apps/api/src/security/tenant-quota.ts`: una cuota por institución para que una no deje sin servicio a las demás (SECURITY_SPECIFICATION "rate limits por actor/tenant/IP"). Usa el mismo almacén que los límites por llamante (Redis compartido si `RATE_LIMIT_REDIS_URL`; si falla, local) mediante `peek` (mira sin contar) y `hit`.
 - **El id de institución de la URL lo elige el cliente**, así que no se cuenta antes de autorizar: un desconocido que nombrara otra institución podría agotar su cuota. Se cuenta solo cuando la base de datos autorizó la petición (`outcome: ok`) y se consulta antes de ejecutar el trabajo; sin sesión, 403 o 422 no consumen. Aplica a las lecturas y escrituras de `InstitutionStructureController` (`read`/`mutate`); responde 429 con `retryAfterSeconds` en el cuerpo (sin cabecera `Retry-After`).
@@ -26,4 +31,4 @@ Origen: deuda diferida de F12 y F13 (`FASE_12_ACCEPTANCE.md`, `FASE_13_ACCEPTANC
 - Pruebas: `tenant-quota.test.ts` (peek gratis, aislamiento entre instituciones, almacén caído no bloquea, script Redis en modo consulta); prueba HTTP (4 peticiones sin sesión no cuentan, 3 autorizadas pasan, la cuarta da 429, otra institución no se ve afectada); `rate-limit-redis.test.mjs` sigue en verde con el script modificado.
 
 ## Diferido
-Escrituras bajo carga, pruebas de carga contra un entorno real, nonce para estilos (React/Tailwind emiten atributos `style`), Redis Cluster/Sentinel probados, SLA, valor definitivo de la cuota por institución (requiere datos reales de uso).
+Escrituras bajo carga sobre más rutas y contra un entorno real (la ruta de creación ya se mide), nonce para estilos (React/Tailwind emiten atributos `style`), Redis Cluster/Sentinel probados, SLA, valor definitivo de la cuota por institución (requiere datos reales de uso).
