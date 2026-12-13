@@ -199,6 +199,7 @@ El cierre de F04 requiere autorización expresa del propietario; este avance no 
 | SECURITY: CSP sin `unsafe-inline` en scripts ni en elementos de estilo | `middleware.ts`, `lib/csp.ts`; `csp.test.ts`, e2e de cabeceras y «ninguna pantalla rompe la CSP» | Implementado (candidato); solo los atributos `style` conservan `unsafe-inline` (`style-src-attr`, CSP nivel 3) |
 | TESTING: rendimiento de rutas con base de datos | `load-baseline.mjs` `measure` + bloque en `browser-session.test.mjs` | Parcial: mide y no impone SLA; solo lecturas |
 | TESTING: escrituras concurrentes con base de datos | `load-baseline.mjs` (`method`/`body`) + bloque en `browser-session.test.mjs` (fila exacta por escritura, reintentos simultáneos de una clave, una sola edición gana con la misma revisión) | Parcial: edificios, materias, docentes y contención de ediciones de horarios (validador simulado); entorno local; mide e informa, sin SLA |
+| TESTING: carga contra un entorno real | `staging-load.mjs`; `staging-load.test.ts`; paso de CI; `LOAD_TEST.md` | **Preparado, sin ejecutar**: no hay entorno desplegado; sin SLA no hay umbrales |
 | SECURITY: rate limits por tenant | `tenant-quota.ts`; `tenant-quota.test.ts`; prueba HTTP | Implementado (candidato, valor por defecto sin datos reales); solo rutas de estructura/horarios por institución |
 
 ## Avance pulido de pantallas y flujos (ver UX_POLISH_PLAN.md)

@@ -32,5 +32,10 @@ Origen: deuda diferida de F12 y F13 (`FASE_12_ACCEPTANCE.md`, `FASE_13_ACCEPTANC
 - Límites conocidos: peticiones simultáneas ya en curso pueden rebasar el tope un poco; no cubre los controladores de plataforma, invitaciones ni sesión (no son por institución).
 - Pruebas: `tenant-quota.test.ts` (peek gratis, aislamiento entre instituciones, almacén caído no bloquea, script Redis en modo consulta); prueba HTTP (4 peticiones sin sesión no cuentan, 3 autorizadas pasan, la cuarta da 429, otra institución no se ve afectada); `rate-limit-redis.test.mjs` sigue en verde con el script modificado.
 
+## 5. Carga contra un entorno real (preparada, sin ejecutar)
+- No existe aún un entorno desplegado: **no se midió nada contra un entorno real**. Se dejó la herramienta y el procedimiento: `tests/performance/staging-load.mjs` y `docs/runbooks/LOAD_TEST.md`.
+- Guardas: exige `LOAD_TARGET_CONFIRM` igual al host, https fuera de localhost, sin credenciales en la URL, tope de 50 conexiones y 10 minutos (`LOAD_ALLOW_HEAVY=1` para superarlo), escrituras solo con `WRITES=1` y usuario sintético; se detiene sola ante 5xx, conexiones caídas o más de 5 % de 429. Mide y informa: sin SLA no hay umbral de latencia.
+- Pruebas: `staging-load.test.ts` (guardas, criterios de parada, una corrida rechazada no envía ninguna petición) y un paso de CI que verifica la negativa (código 2) y una corrida corta contra la API local.
+
 ## Diferido
-Escrituras bajo carga contra un entorno real y sobre el resto de rutas (se miden edificios, materias y docentes, y la contención de ediciones de horarios), nonce para estilos (React/Tailwind emiten atributos `style`), Redis Cluster/Sentinel probados, SLA, valor definitivo de la cuota por institución (requiere datos reales de uso).
+Ejecutar la carga contra un entorno real (herramienta lista, falta el entorno) y escrituras sobre el resto de rutas (se miden edificios, materias y docentes, y la contención de ediciones de horarios), nonce para estilos (React/Tailwind emiten atributos `style`), Redis Cluster/Sentinel probados, SLA, valor definitivo de la cuota por institución (requiere datos reales de uso).
