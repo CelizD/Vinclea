@@ -19,6 +19,8 @@ Origen: `UI_UX_DESIGN_SYSTEM.md` (objetivo WCAG 2.2 AA propuesto; pruebas de tec
 - Mensajes de error (`role="alert"`) tras un fallo de guardado.
 
 ## Protocolo manual
+Guía paso a paso de la sesión (preparación, guion de 16 flujos, qué debería oírse): `SCREEN_READER_SESSION_GUIDE.md`.
+
 Combinaciones mínimas sugeridas: NVDA + Firefox (Windows), VoiceOver + Safari (macOS), TalkBack + Chrome (Android; portal). Para cada flujo, anotar lo que se oye, si fue posible completarlo solo con teclado/lector y la gravedad.
 
 | # | Flujo | Pasos | Esperado |
