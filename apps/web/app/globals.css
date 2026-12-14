@@ -19,22 +19,65 @@ body { margin: 0; }
     @apply bg-background text-foreground; }
   html {
     @apply font-sans; } }
-/* VINCLEA provisional institutional tokens */
+/* VINCLEA institutional tokens (candidate visual style, inspired by the owner's QSS product: navy sidebar, cool grey surface, rounded cards). */
 :root {
-  --primary: #2457a7;
+  --background: #f3f6fa;
+  --foreground: #142b45;
+  --card: #ffffff;
+  --card-foreground: #142b45;
+  --popover: #ffffff;
+  --popover-foreground: #142b45;
+  --primary: #2463a6;
   --primary-foreground: #ffffff;
-  --ring: #2457a7;
-  --sidebar-primary: #2457a7;
-  --sidebar-primary-foreground: #ffffff;
+  --secondary: #e6eef7;
+  --secondary-foreground: #142b45;
+  --muted: #eaf0f7;
+  --muted-foreground: #5b6b7f;
+  --accent: #e6eef7;
+  --accent-foreground: #142b45;
+  --destructive: #b92b22;
+  --border: #dde4ee;
+  --input: #c4cfdd;
+  --ring: #2463a6;
+  --radius: 0.75rem;
+  --sidebar: #142b45;
+  --sidebar-foreground: #dbe6f3;
+  --sidebar-primary: #e99a35;
+  --sidebar-primary-foreground: #142b45;
+  --sidebar-accent: #234a73;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b4766;
+  --sidebar-ring: #e99a35;
   --success: #166534;
   --warning: #92400e;
 }
 .dark {
-  --primary: #93c5fd;
-  --primary-foreground: #172554;
-  --ring: #93c5fd;
-  --sidebar-primary: #93c5fd;
-  --sidebar-primary-foreground: #172554;
+  --background: #0f1722;
+  --foreground: #e8eef6;
+  --card: #162232;
+  --card-foreground: #e8eef6;
+  --popover: #162232;
+  --popover-foreground: #e8eef6;
+  --primary: #4f94e8;
+  --primary-foreground: #0b1623;
+  --secondary: #1a2d47;
+  --secondary-foreground: #e8eef6;
+  --muted: #1c2b3e;
+  --muted-foreground: #9eb0c7;
+  --accent: #1a2d47;
+  --accent-foreground: #e8eef6;
+  --destructive: #f0655d;
+  --border: #27374d;
+  --input: #34465e;
+  --ring: #4f94e8;
+  --sidebar: #0b1623;
+  --sidebar-foreground: #c9d6e6;
+  --sidebar-primary: #f2aa4c;
+  --sidebar-primary-foreground: #0b1623;
+  --sidebar-accent: #1b3452;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #27374d;
+  --sidebar-ring: #f2aa4c;
   --success: #86efac;
   --warning: #fcd34d;
 }

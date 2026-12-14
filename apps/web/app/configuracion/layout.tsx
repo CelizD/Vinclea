@@ -1,43 +1,33 @@
 import type { ReactNode } from "react";
-import { SectionNav, SkipLink } from "@/components/section-nav";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { AppShell } from "@/components/app-shell";
+import type { SectionIcon } from "@/components/section-nav";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Configuración" };
 
-const sections = [
-  { href: "/configuracion/campus", label: "Estructura del campus" },
-  { href: "/configuracion/catalogo", label: "Catálogo académico" },
-  { href: "/configuracion/planificacion", label: "Planificación académica" },
-  { href: "/configuracion/grupos", label: "Grupos" },
-  { href: "/configuracion/asignaciones", label: "Asignaciones" },
-  { href: "/configuracion/disponibilidad", label: "Disponibilidad docente" },
-  { href: "/configuracion/curriculo", label: "Currículo" },
-  { href: "/configuracion/preparacion", label: "Preparación" },
-  { href: "/configuracion/espacios", label: "Espacios" },
-  { href: "/configuracion/uso-espacios", label: "Uso de espacios" },
-  { href: "/configuracion/horarios", label: "Generación de horarios" },
-  { href: "/configuracion/versiones", label: "Versiones y publicación" },
-  { href: "/configuracion/importacion", label: "Importación" },
-  { href: "/configuracion/portal", label: "Portal" },
-  { href: "/configuracion/suscripcion", label: "Suscripción" },
-  { href: "/configuracion/exportacion", label: "Exportación de datos" },
-  { href: "/configuracion/auditoria", label: "Auditoría" },
+const sections: Array<{ href: string; label: string; icon: SectionIcon }> = [
+  { href: "/configuracion/campus", icon: "building", label: "Estructura del campus" },
+  { href: "/configuracion/catalogo", icon: "book", label: "Catálogo académico" },
+  { href: "/configuracion/planificacion", icon: "calendar", label: "Planificación académica" },
+  { href: "/configuracion/grupos", icon: "users", label: "Grupos" },
+  { href: "/configuracion/asignaciones", icon: "user-check", label: "Asignaciones" },
+  { href: "/configuracion/disponibilidad", icon: "clock", label: "Disponibilidad docente" },
+  { href: "/configuracion/curriculo", icon: "graduation", label: "Currículo" },
+  { href: "/configuracion/preparacion", icon: "checklist", label: "Preparación" },
+  { href: "/configuracion/espacios", icon: "door", label: "Espacios" },
+  { href: "/configuracion/uso-espacios", icon: "grid", label: "Uso de espacios" },
+  { href: "/configuracion/horarios", icon: "sparkles", label: "Generación de horarios" },
+  { href: "/configuracion/versiones", icon: "branch", label: "Versiones y publicación" },
+  { href: "/configuracion/importacion", icon: "upload", label: "Importación" },
+  { href: "/configuracion/portal", icon: "globe", label: "Portal" },
+  { href: "/configuracion/suscripcion", icon: "card", label: "Suscripción" },
+  { href: "/configuracion/exportacion", icon: "download", label: "Exportación de datos" },
+  { href: "/configuracion/auditoria", icon: "shield", label: "Auditoría" },
 ];
 
 export default function ConfigurationLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 px-4 py-8 sm:px-8">
-      <SkipLink />
-      <header className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-        <div>
-          <p className="text-sm font-medium text-primary">VINCLEA</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Configuración institucional</h1>
-        </div>
-        <ThemeToggle />
-      </header>
-      <SectionNav label="Secciones de configuración" sections={sections} className="flex flex-wrap gap-2 border-b pb-3 print:hidden" />
-      <main id="contenido" tabIndex={-1} className="flex flex-col gap-6 outline-none">{children}</main>
-    </div>
+    <AppShell brandSubtitle="Panel institucional" title="Configuración institucional" subtitle="Estructura, planificación académica y horarios de tu institución."
+      navLabel="Secciones de configuración" sections={sections}>{children}</AppShell>
   );
 }
