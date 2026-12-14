@@ -46,10 +46,13 @@ test("the navigation marks the current page for assistive technology and with mo
   const current = page.locator('nav[aria-label="Secciones de configuración"] a[aria-current="page"]');
   await expect(current).toHaveCount(1);
   await expect(current).toHaveText("Exportación de datos");
-  expect(await current.evaluate((element) => getComputedStyle(element).textDecorationLine)).toContain("underline");
+  // The current page differs from the others by more than color: a heavier weight and a filled background (plus a bar).
+  const look = (element: Element) => { const style = getComputedStyle(element); return { weight: Number(style.fontWeight), background: style.backgroundColor }; };
   const others = page.locator('nav[aria-label="Secciones de configuración"] a:not([aria-current])');
   expect(await others.count()).toBeGreaterThan(10);
-  expect(await others.first().evaluate((element) => getComputedStyle(element).textDecorationLine)).not.toContain("underline");
+  const [now, other] = [await current.evaluate(look), await others.first().evaluate(look)];
+  expect(now.weight).toBeGreaterThan(other.weight);
+  expect(now.background).not.toBe(other.background);
 });
 
 test("the export works with the keyboard alone and cannot be submitted twice while it runs", async ({ page }) => {
