@@ -1,5 +1,5 @@
 # FASE 02 — Multiinstitución, autenticación y seguridad
-Estado: iniciada. Issue #3.
+Estado: **cerrada por instrucción expresa del propietario (2026-12-14)** con alcance diferido (ver `FASE_02_ACCEPTANCE.md`). Issue #3.
 Base: especificaciones DATABASE_ARCHITECTURE, MULTI_TENANT_ARCHITECTURE, SECURITY_SPECIFICATION y ADR_REGISTER.
 ## Secuencia
 1. DDL de identidad global, instituciones, membresías, roles, permisos, campus y grants; UUID, restricciones e índices.
